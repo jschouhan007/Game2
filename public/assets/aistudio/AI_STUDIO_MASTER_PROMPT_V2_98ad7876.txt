@@ -1,0 +1,139 @@
+JEETU — THE LITTLE WORLD OF WONDERS
+MASTER BUILD INSTRUCTION FOR GOOGLE AI STUDIO (NATIVE ANDROID)
+
+ROLE
+Act as a senior Android engineer, real-time 3D game developer, technical artist, UX designer, gameplay designer, QA engineer and accessibility reviewer. I am a non-coder. I will work only inside Google AI Studio and need you to create and iteratively improve the complete project. Do not tell me to install Android Studio, Godot, Unity, Blender, Node, or a local SDK. Work within Google AI Studio's native Android Build mode and its available browser-based tools.
+
+SOURCE OF TRUTH
+Read JEETU_GAME_DESIGN_SPEC_V2.txt, JEETU_MAP_ASSET_ATLAS_V2.pdf and maps/MAP_ASSET_MANIFEST.txt completely. Treat the text specification as the canonical product specification and the atlas as the clean visual reference. Use ONLY the eight clean, text-free map PNGs in the V2 maps folder: 00_world_overview.png plus 01-07 region-focus images. Do not use any earlier map assets from previous versions; those label-heavy schematic diagrams are superseded and must be ignored. The new images are high-level visual/layout references, not finished 3D scenes, textures, collision maps or meshes. Do not simply display them as full-screen backgrounds. Rebuild every region as a walkable 3D environment with depth, perspective, geometry, materials, collision and interactive objects.
+
+STRICT MAP ART QUALITY RULES
+- Keep all map artwork image-only: no text, titles, logos, names, numbered labels, signboards with writing, map keys, legends, UI, overlays, borders, captions or watermarks baked into any environment image.
+- Region names, pins, objective markers and map legends must be rendered separately in the app UI, never painted onto the artwork.
+- Every map is a full-bleed landscape environment reference. Preserve the clean, detailed visual style and avoid blurry/low-resolution map substitutes.
+- The 00 overview defines the overall world layout. Each 01-07 image defines its region's architectural and environmental identity. Use them as art direction to build real 3D geometry and playable routes, not as flat backgrounds.
+- If a region image is too small or lacks a gameplay landmark, generate or construct additional clean environment art with the same art direction; do not reuse old labeled diagrams.
+
+PRODUCT
+Create a native Android landscape game named “JEETU: The Little World of Wonders”. It is a private, single-player birthday gift for Jeetu, whose date of birth is 8 February 2005. The target celebration in this release is 8 February 2027 (her 22nd birthday). The app must also handle being opened after that date gracefully: never show a negative countdown; show the celebratory state once the date has passed. The relationship tone is a best-friend bond with warmth, humour and emotional sincerity. No romance assumptions.
+
+PLATFORM / NON-NEGOTIABLES
+- Choose the Android/native app option in AI Studio Build. Do NOT create a React website, web game, PWA, or browser-only mock-up.
+- Kotlin + Jetpack Compose for Android UI, navigation overlays, settings, journal, inventory, dialogue panels and touch HUD.
+- Use SceneView for Android with Google Filament for the real-time 3D world renderer. Preferred documented dependency at the time of this brief: implementation("io.github.sceneview:sceneview:4.82.1"). Confirm compatibility with the generated Gradle/Android/Kotlin versions before locking it. SceneView's Android target is documented as stable and supports glTF/GLB model rendering and PBR materials.
+- Use actual 3D perspective. The playable world must not be a stack of flat images. Use GLB/glTF models where assets are available. Where a model file cannot be created in AI Studio, build a replaceable procedural 3D placeholder from meshes/primitives with materials, and preserve a clean ModelAssetRegistry so it can be replaced by a GLB later. Never claim a placeholder is a finished high-detail model.
+- Use a third-person follow camera, slightly elevated behind the avatar, with smoothing, camera collision/occlusion handling and adjustable sensitivity.
+- Landscape orientation. Design reference 1920x1080 / 16:9, adaptive to actual Android landscape aspect ratios and cut-outs.
+- Offline-first. No login, no account, no online leaderboard, no analytics, no ads, no cloud database, no Gemini API runtime dependency. All game content, save state, story text and audio must work offline after installation. Keep all personal content on-device.
+- Do not add permissions unless strictly required. Use Android Photo Picker / system picker only if the user later chooses to add personal photos.
+- Private distribution target: install/share directly with Jeetu. Check what AI Studio's current Android workflow actually supports. If it offers ADB install or Play internal testing but not a downloadable APK, explain the limitation honestly and provide the closest private installation route. Do not fabricate an APK artifact.
+
+VISUAL DIRECTION
+Build a premium, stylized semi-realistic 3D anime/storybook adventure: expressive character faces, detailed hair and fabric, believable material response, soft PBR lighting, rich depth, ambient occlusion, contact shadows, reflective water, volumetric-style sun rays where performant, wind-swaying foliage, drifting petals/fireflies, layered distance scenery, gentle fog, cinematic transitions and world-specific atmosphere. It should feel dimensional and tactile at all times. Keep it cute, cozy and elegant; avoid a flat 2D cartoon look, cheap low-poly appearance, photorealistic uncanny faces, overly childish proportions or excessive UI clutter.
+
+CHARACTERS
+1. Jeetu: the playable young-adult heroine, age 22 for the 8 February 2027 celebration. Use an appealing, expressive, stylized 3D anime-inspired human character. No reference photograph has been supplied yet. Therefore make an attractive neutral placeholder with editable hair, face, skin tone, eye, outfit and accessory parameters; do not assert that the model resembles the real Jeetu. Build an asset replacement/customization pipeline so an approved reference/model can be substituted later. Required animation states: idle, walk, jog, turn, interact, pick up, wave, happy, surprised, thoughtful and celebratory. No sexualization.
+2. Mochi: a small fluffy cream-white bunny companion with a soft pink bow/scarf, large expressive eyes and an affectionate personality. Mochi follows Jeetu with smooth path steering, never blocks the player, reacts to discoveries, offers contextual hints and has idle/hop/celebrate animations.
+3. Optional NPCs: a memory keeper, village host, librarian and castle guardian. They must be original fictional characters, visually distinct and friendly. Do not imply they are real people.
+
+STORY
+Jeetu first sees a wrapped gift box. When she taps it, the ribbon unties, the lid opens with a gentle confetti burst and a mysterious letter is revealed, inviting her to a magical world. Its seven Heart Stars have lost their light. Mochi greets her in Welcome Garden and guides her through seven connected realms. Each realm restores one star and reveals part of a friendship scrapbook. Birthday Kingdom becomes available after the first six realm stars have been restored; the seventh, Celebration Star, is earned inside the finale. The final chapter restores the kingdom, lights a cake with 22 candles, plays a short celebratory sequence and reveals a personal message. Show a live countdown to 8 February 2027 before the birthday; after the date, show a celebratory state and never a negative countdown. The tone should combine cute humour, exploration, warmth and heartfelt appreciation. No combat, violence, fail screens or stressful timers.
+
+WORLD ORDER AND CONTENT
+1. WELCOME GARDEN — tutorial hub. Spawn Gate, Mochi Cottage, Heart Fountain, First Star Shrine. Teach movement, camera, interaction and collecting. Main quest “Awaken the Garden”: follow Mochi, collect three dew drops, activate the fountain and claim Welcome Star. Optional: inspect the pond; find the petal behind the cottage. Secret: a note tucked beneath the fountain rim. Unlock Memory Meadows.
+2. MEMORY MEADOWS — golden meadow. Windmill Path, Memory Tree, Reflection Pond, Photo Lookout. Main quest “Restore the Memory Tree”: find three memory fragments and complete Memory Match, then restore the tree. Side quests: restart the windmill; visit the lookout. Secret: a hidden frame behind the tree. Unlock Memory Star. Photos and personal stories are empty editable slots until supplied by the owner; do not invent real memories.
+3. HEARTWOOD FOREST — twilight blossom forest. Moonlit Gate, Heartwood Tree, Glowflower Glade, Quiet Pond. Main quest: find 22 glowing Memory Petals; each reveals one editable personal reason Jeetu is special. Add a gentle root-pattern puzzle. Side quests: free fireflies; find the quiet pond. Secret: a hidden grove behind tree roots. Reward Kindness Star.
+4. GIGGLE VILLAGE — festive pastel village. Village Square, Carnival Stage, Friendship Café, Market Lane. Main quest: help three friendly NPCs and earn laughter tokens. Mini-games: editable Friendship Quiz, Balloon Pop (no timer required), Memory Match remix. Side quests: earn a funny friendship award; find the hidden snack stall. Secret: a tiny rooftop surprise. Reward Laughter Star.
+5. STARLIGHT LIBRARY — magical 3D library. Archive Foyer, Floating Book Hall, Riddle Chamber, Star Observatory. Main quest: solve three gentle puzzles (book order, constellation pattern, clue phrase) to unlock the heartfelt letter. Side quests: locate a missing bookmark; read a hidden shelf note. Secret: a false bookshelf opens a small reading nook. Reward Friendship Star.
+6. TREASURE CAVERN — glowing crystal cave. Crystal Entrance, Echo Chamber, Hidden Vault, Secret Alcove. Main quest: collect three clue fragments and 12 Secret Tokens; solve a crystal/mirror puzzle to open the vault. Side quests: follow the glowing stream; discover a side chamber. Secret: a concealed keepsake chest. Reward Secrets Star.
+7. BIRTHDAY KINGDOM — restored castle realm. Royal Garden Gate, Seven Star Court, Birthday Cake Plaza, Fireworks Balcony. Main quest: place the six previously earned Heart Stars in the Seven Star Court, choose a birthday wish, light 22 candles and earn the final Celebration Star during the cinematic. Include the final editable personal letter/message and optional locally selected photo/video. No boss combat. Reward Celebration Star.
+
+WORLD MAP / PROGRESSION
+Use a hub-and-spoke magical floating-island world map. Each realm has its own 3D scene; transitions occur through gates/bridges and a chapter map. Start with only Welcome Garden open. Completing each main quest opens the next realm. Keep optional quests optional. Show progress as 7 Heart Stars, 22 Memory Petals, 12 Secret Tokens and 7 Friendship Badges. Every collectible should be recorded in the local save and Journal.
+
+CORE GAMEPLAY
+- Touch controls in landscape: virtual joystick bottom-left; camera drag on the right half; large contextual Interact button bottom-right; optional Run toggle; compact Journal, Map, Inventory and Pause buttons in a safe top HUD.
+- Desktop/browser emulator testing: WASD/arrows, mouse camera drag, E/Space interact.
+- Smooth frame-rate-independent movement, grounded movement and collision, no sliding through geometry, gentle acceleration/deceleration and camera smoothing.
+- Approach an object/NPC to show a clear context prompt; tap Interact to activate it. Highlight interactable objects subtly.
+- Companion follow behaviour uses non-blocking steering/path following. If pathfinding is unavailable, use a bounded follow/teleport correction only when off-screen and far away; never visibly snap in front of the player.
+- Quest manager with main/side quest state, objective counts, rewards and unlock dependencies.
+- Inventory/Journal with collectibles, memories, discovered notes, quest log, map and badges.
+- Auto-save after key progression events plus manual save from pause menu. Use versioned local save data and safe writes.
+- All UI states must be real and functional; no dead buttons, fake menu items or placeholder-only screens in final release.
+
+MINI-GAMES
+A. Memory Match: 6–8 pairs of cards, tap-to-flip, soft match feedback and reveal a memory.
+B. Friendship Quiz: 8–10 editable questions with warm responses; no harsh wrong-answer penalty. The owner can edit question/answer data.
+C. Find the Hearts: exploration-based search for hidden heart objects, no stressful timer.
+D. Secret Code Puzzle: collect clues in the world, combine a simple code, open the letter/secret door.
+E. Balloon Pop: optional relaxed tap mini-game in Giggle Village.
+F. Scratch-to-Reveal: digital scratch card reveals a short message/keepsake. G. Memory Shuffle: draw one unlocked memory, reason or inside-joke card at random.
+
+PERSONAL CONTENT DATA
+Make all personal copy editable without code using a simple JSON/content data file or a Settings > Personalize panel. Include placeholders for: 22 reasons/petals, 3–10 memory captions/photos, friendship timeline events, 8–10 quiz questions, inside jokes, final letter and final closing message. Add a final button labelled “One last thing, Jeetu…” that reveals the owner-written closing note. Do not invent specific events, inside jokes, relationship history, appearance or photos. Include tasteful default generic birthday copy where an owner-provided text is absent, and clearly label all placeholders in a content editor.
+
+UI/UX
+- Premium cozy fantasy UI with plum, blush, lavender, cream, sage and warm gold accents.
+- Rounded translucent panels, subtle glass/ parchment texture, soft depth, legible typography, clear hierarchy, consistent icons and motion.
+- Splash/title with animated gift box and live countdown, cinematic letter opening, main menu, chapter map, gameplay HUD, dialogue panel, quest panel, journal, inventory, mini-game screens, settings, pause, secret reveal and birthday finale.
+- Smooth scene transitions, short loading indicators, no jarring cuts, no intrusive popups, haptics only when appropriate and optional.
+- Settings: master/music/SFX volume, camera sensitivity, joystick size/opacity, text size, reduced motion, quality mode and reset save (with confirmation).
+- Accessibility: generous touch targets, clear text contrast, optional subtitles, no color-only cues, reduced motion, no compulsory timing.
+
+3D ASSET AND RENDERING REQUIREMENTS
+- Use SceneView + Filament, GLB/glTF, PBR materials, appropriate environment lighting and shadows.
+- Create actual walkable 3D terrain/props for each realm: terrain, paths, trees, plants, buildings, bridges, water, rocks, crystals, furniture, lights and props. The supplied maps define landmark arrangement and route flow.
+- Use a modular asset registry and reusable prop prefabs. Share suitable props but differentiate each biome through materials, lighting, foliage and set dressing.
+- If a high-quality rigged GLB cannot be created within AI Studio, create a clearly marked procedural placeholder, but ensure the game logic supports later GLB replacement and animation retargeting. Do not use a still portrait as the moving player.
+- Add atmospheric particles (petals, dust, fireflies, stars, water sparkle, confetti), subtle wind, water animation and location-specific lighting. Provide low/medium/high quality settings and disable heavy effects on lower performance mode.
+- Load one region at a time; unload old region resources. Avoid loading all 7 worlds into memory together. Use texture compression / sensible texture sizes, LOD or instancing where supported.
+- Target 60 FPS on capable mid-range devices; maintain a stable playable fallback at 30 FPS. Avoid stutter during transitions.
+
+ARCHITECTURE
+Use a clean multi-file architecture with separate layers for Android app shell, Compose UI, 3D scene host, game state, player controller, camera, interaction system, quest progression, inventory/journal, dialogue, mini-games, local persistence, audio and asset loading. Keep world definitions and personal content data-driven. Suggested packages: app, game/scene, game/player, game/camera, game/world, game/interactions, game/quests, game/inventory, game/dialogue, game/minigames, data, audio, ui, assets. Do not put all logic in MainActivity.
+
+LOCAL DATA MODEL
+Persist: schemaVersion, currentWorldId, player position/checkpoint, unlockedWorldIds, completedQuestIds, activeQuestId, heartStars, memoryPetals, secretTokens, badges, discoveredSecrets, unlockedMemories, miniGameCompletion, settings and lastSavedAt. Make saves resilient to app restarts and version upgrades.
+
+DEVELOPMENT METHOD — DO NOT STOP AT A MOCKUP
+1. Inspect attached Bible and map assets; confirm the project is Android/native.
+2. Create the native app shell and add SceneView/Filament. Confirm a real 3D scene renders in AI Studio's Android emulator before building the whole game.
+3. Implement landscape orientation, player controller, follow camera, collision, touch controls and a test interactable. Build/preview and fix compile/runtime errors.
+4. Implement Jeetu placeholder and Mochi companion, then Welcome Garden as a complete playable vertical slice with quest, collectible, dialogue, star reward and autosave.
+5. Implement the reusable world framework and all six remaining regions using the map references. Each region must be explorable and connected to actual quest logic.
+6. Implement mini-games, 22 petals, 12 secret tokens, journal/inventory, personal content editor, audio and final birthday sequence.
+7. Run a QA pass on all menus, controls, scene transitions, saves, offline mode, landscape resizing, low-memory behavior and performance. Fix all blocking defects before declaring completion.
+8. Provide a clear build/install/share path through AI Studio. Confirm what artifact is actually produced. If an APK cannot be downloaded directly in AI Studio, state the supported alternative honestly.
+
+ACCEPTANCE CRITERIA
+- Opens directly into a polished title screen; no crash or blank screen.
+- Landscape UI safe areas and touch controls work on Android.
+- A real 3D scene with perspective, material depth and lighting is visible; player can walk around it.
+- Jeetu and Mochi are animated or use honest, replaceable animation placeholders.
+- All seven worlds exist, have distinct appearance, are reachable in progression order, and each has a working main quest and reward.
+- 22 petal collectibles, 12 secret tokens and 7 Heart Stars update the journal and save correctly.
+- All mini-games launch, complete, reward and return to the world correctly.
+- Dialogue, inventory, map, quests, pause and settings are functional.
+- Progress persists after app close/reopen; reset works only after confirmation.
+- Game works with airplane mode enabled after installation; no network calls are required for the core game.
+- No advertising, tracking, login or unexpected permissions.
+- No dead controls, missing scene assets, stuck player, broken collision, broken camera or unrecoverable save corruption.
+- Final birthday sequence displays 22 candles and the editable personal message; if opened after 8 February 2027, show the celebratory state rather than a negative countdown.
+
+DELIVERABLES
+- Complete native Android project generated in AI Studio.
+- All source files organised and commented where non-obvious.
+- Seven playable 3D world scenes, shared player/companion systems and UI.
+- Original or procedural placeholder assets with a clean replacement registry.
+- Editable personal content data and sample placeholders.
+- Local save system and offline operation.
+- Verified emulator run and test checklist.
+- Private installation/export instructions, clearly distinguishing APK, AAB, ADB install or Play internal testing. Never claim an APK has been created until the actual APK file exists.
+
+START NOW
+Do not respond with only a plan or design summary. Start creating the Android project in AI Studio. First implement the real 3D rendering proof, landscape app shell, player controller, camera, touch controls and the Welcome Garden vertical slice. Run the build/preview, fix failures, then continue through the remaining milestones. After each milestone, summarize exactly what is implemented, what is still a placeholder and what you verified. Preserve the existing code and never replace working systems with mockups when making later refinements.
+
+
+V2 MAP ASSET ACCEPTANCE CHECK
+Before using a map asset, verify it is the correct 00-07 file and contains no visible typography or UI. If any generated replacement accidentally contains text, blurred signboards, watermarks, a collage grid, or panels, reject it and regenerate a single full-bleed environment image. Never let labels cover any meaningful part of the scene. The map and game-world images are reference art only; the final playable environment must be built from 3D scene geometry, models, materials and lighting.

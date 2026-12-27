@@ -1,0 +1,6 @@
+{
+  "name": "JEETU: The Little World of Wonders",
+  "description": "A cozy 3D floating-island birthday adventure game with seven explorable realms, Mochi the bunny companion, gentle puzzles, mini-games, and customizable personal keepsakes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
