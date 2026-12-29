@@ -47,6 +47,7 @@ const ZONE_FLOOR_LABEL = {
   vineyard_park: 'Northeast · Park',
   grand_square: 'South Sector · Festival',
   grand_prix: 'Outer Perimeter · Racing',
+  armory: 'NW Courtyard · Shooting Range',
 };
 
 const QUESTIONS_LIST = [
@@ -668,6 +669,7 @@ const MAP_LANDMARKS = [
   { id: 'guildhall', label: 'Guild', x: 32, z: 14, w: 10, h: 7.5, fill: '#a45746', rx: 0.8 },
   { id: 'gelato_shop', label: 'Gelato', x: 47, z: 46, w: 10.5, h: 8.5, fill: '#e0899f', rx: 0.8 },
   { id: 'vineyard_park', label: 'Gazebo', x: 45.2, z: -5, w: 16, h: 30, fill: '#7ca965', rx: 1.5 },
+  { id: 'armory', label: 'Armory', x: -59, z: -9, w: 14, h: 16, fill: '#2c3d52', rx: 0.8 },
   { id: 'grand_square', label: 'Carousel', x: -4, z: 66.5, w: 22, h: 22, fill: '#e3b25a', rx: 11 },
 ];
 
@@ -675,6 +677,7 @@ const QUICK_JUMP_SECTORS = [
   { id: 'street', label: 'Marigold Lane' },
   { id: 'lobby', label: 'Hotel Lobby' },
   { id: 'artisan_quarter', label: 'Windmill Quarter' },
+  { id: 'armory', label: 'Armory & Range' },
   { id: 'toy_shop', label: 'Toy Shop' },
   { id: 'music_shop', label: 'Music Shop' },
   { id: 'canal_district', label: 'Canal Bridge' },
@@ -1595,6 +1598,9 @@ export function MysteryHUD({ snapshot, actions }) {
     activeVehicle = null,
     vehiclesList = [],
     racing = null,
+    armory = null,
+    activeBook = null,
+    cupcakesCollected = 0,
     toast,
     muted,
     settings = {
@@ -1768,6 +1774,8 @@ export function MysteryHUD({ snapshot, actions }) {
                 </p>
                 <p className="mt-1 text-[11px] text-[#5d646b] tabular-nums">
                   {zone?.name} · {inspectedClues.length}/{ALL_CLUES.length} clues · {collectedStamps.length}/{GOLDEN_STAMPS.length} stamps
+                  {cupcakesCollected > 0 ? ` · ${cupcakesCollected} cupcakes` : ''}
+                  {armory?.balloonsPopped > 0 ? ` · ${armory.balloonsPopped} balloons` : ''}
                   {carriedLabel ? ` · ${carriedLabel}` : ''}
                 </p>
               </div>
@@ -2068,11 +2076,85 @@ export function MysteryHUD({ snapshot, actions }) {
                       </button>
                     </div>
                   )}
+                  {/* Equipped Armory Firearm Crosshair + Ammo & Fire Controls */}
+                  {armory?.weaponId && !photoMode && (
+                    <>
+                      <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
+                        <div className="relative h-7 w-7">
+                          <span className="absolute left-1/2 top-0 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
+                          <span className="absolute bottom-0 left-1/2 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
+                          <span className="absolute left-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
+                          <span className="absolute right-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
+                          <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#a8323e]" />
+                        </div>
+                      </div>
+                      <div className="pointer-events-auto fixed bottom-20 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
+                        <div className="border border-[#b8893a]/70 bg-[#faf6ee]/97 px-4 py-2 text-right text-[#1e242b] shadow-lg">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#a8323e]">
+                            {armory.shortName}
+                          </p>
+                          <p className="font-mono text-lg font-bold tabular-nums leading-tight">
+                            {armory.reloading ? 'RELOAD…' : `${armory.ammo} / ${armory.maxAmmo}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={actions.fireWeapon}
+                            className="cursor-pointer border border-[#a8323e] bg-[#a8323e] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-md transition hover:bg-[#8d2833]"
+                          >
+                            Fire (F)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={actions.reloadWeapon}
+                            className="cursor-pointer border border-[#b8893a]/70 bg-[#faf6ee]/97 px-3 py-2 text-xs font-bold uppercase tracking-wider text-[#1e242b] shadow-md transition hover:bg-[#f3ece0]"
+                          >
+                            Reload (R)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={actions.holsterWeapon}
+                            className="cursor-pointer border border-[#5d646b]/50 bg-[#faf6ee]/97 px-3 py-2 text-xs font-bold uppercase tracking-wider text-[#5d646b] shadow-md transition hover:text-[#1e242b]"
+                          >
+                            Put Away
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </>
           )}
         </>
+      )}
+
+      {/* ---------------- LIBRARY BOOK READER MODAL ---------------- */}
+      {activeBook && state === M_STATES.PLAYING && (
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#1e242b]/35 p-4">
+          <div className="w-full max-w-md animate-pop-in border border-[#b8893a]/75 bg-[#faf6ee] p-6 text-[#1e242b] shadow-2xl">
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#a8323e]">
+              {activeBook.author}
+            </p>
+            <h2 className="mt-1 font-display text-2xl font-bold leading-snug text-[#1e242b]">
+              {activeBook.title}
+            </h2>
+            <div className="my-3.5 h-px w-16 bg-[#b8893a]/55" />
+            <p className="font-display text-base italic leading-relaxed text-[#3a3f47]">
+              {activeBook.text}
+            </p>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={actions.closeBook}
+                className={btnPrimary}
+              >
+                Close Book
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ---------------- VILLAGE MAP & WARDROBE MODALS ---------------- */}

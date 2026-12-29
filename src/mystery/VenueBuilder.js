@@ -5,6 +5,8 @@ import { TownSectorsBuilder } from './TownSectorsBuilder.js';
 import { TownLifeBuilder } from './TownLifeBuilder.js';
 import { VehiclesBuilder } from './VehiclesBuilder.js';
 import { GrandPrixBuilder } from './GrandPrixBuilder.js';
+import { ArmoryBuilder } from './ArmoryBuilder.js';
+import { StoreDetailsBuilder } from './StoreDetailsBuilder.js';
 
 /**
  * Compact, continuous, multi-elevation 3D hotel estate for
@@ -224,6 +226,10 @@ export class VenueBuilder {
     this.vehicles = this.vehicleBuilder.build();
     this.grandPrix = new GrandPrixBuilder(this);
     this.grandPrix.build();
+    this.storeDetails = new StoreDetailsBuilder(this);
+    this.storeDetails.build();
+    this.armory = new ArmoryBuilder(this);
+    this.armory.build();
     this.gpConfetti = false;
     this._buildHotelFacadeAndShell();
     this._buildLobby();
@@ -1435,6 +1441,8 @@ export class VenueBuilder {
     if (x >= -54 && x <= -43 && z >= 42 && z <= 51) return 'toy_shop';
     if (x >= -68 && x <= -57 && z >= 42 && z <= 51) return 'music_shop';
     if (x >= 42 && x <= 52 && z >= 42 && z <= 50) return 'gelato_shop';
+    // Jaiuu & Co. Armory & Balloon Target Gallery (NW Courtyard)
+    if (x < -34.0 && x > -70.0 && z < 12.0 && z > -24.0) return 'armory';
     // South Festival Carousel Square & Avenue
     if (z >= 54.0) return 'grand_square';
     // West Windmill & Artisan Quarter
@@ -1528,6 +1536,9 @@ export class VenueBuilder {
     }
     if (this.grandPrix) {
       this.grandPrix.update(dt, t, Boolean(this.gpConfetti));
+    }
+    if (this.armory) {
+      this.armory.update(dt, t);
     }
     // Candle flames flicker
     this.animated.candleFlames.forEach((f, idx) => {

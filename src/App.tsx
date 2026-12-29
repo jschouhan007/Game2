@@ -111,6 +111,10 @@ export function App() {
       setTrackLivery: (on: boolean) => engineRef.current?.setTrackLivery(on),
       spawnSupercarAtTrack: () => engineRef.current?.spawnSupercarAtTrack(),
       resetVehicleOnTrack: () => engineRef.current?.resetVehicleOnTrack(),
+      fireWeapon: () => engineRef.current?.fireWeapon(),
+      reloadWeapon: () => engineRef.current?.reloadWeapon(),
+      holsterWeapon: () => engineRef.current?.holsterWeapon(),
+      closeBook: () => engineRef.current?.closeBook(),
     }),
     []
   );

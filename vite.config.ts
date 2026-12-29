@@ -67,7 +67,9 @@ export default defineConfig(() => {
               id.includes('/src/mystery/TownSectorsBuilder') ||
               id.includes('/src/mystery/TownLifeBuilder') ||
               id.includes('/src/mystery/VehiclesBuilder') ||
-              id.includes('/src/mystery/GrandPrixBuilder')
+              id.includes('/src/mystery/GrandPrixBuilder') ||
+              id.includes('/src/mystery/ArmoryBuilder') ||
+              id.includes('/src/mystery/StoreDetailsBuilder')
             ) {
               return 'game-world';
             }

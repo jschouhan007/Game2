@@ -5,6 +5,8 @@ import { PBRMaterialLibrary } from './pbrTextures.js';
 import { VenueBuilder } from './VenueBuilder.js';
 import { MysteryAudio } from './MysteryAudio.js';
 import { M_STATES, CHAPTERS, ZONES, CLUES, NPC_DIALOGUES, FINALE_EXCHANGE, FRIENDS_CAST, DEDUCTION_PAIRS, BIRTHDAY_CARD, GOLDEN_STAMPS, WARDROBE_PALETTES, SCENIC_BENCHES } from './storyData.js';
+import { ARMORY_WEAPONS, buildDetailedWeapon } from './ArmoryBuilder.js';
+import { BIRTHDAY_BOOKS, STORE_GIFTS } from './StoreDetailsBuilder.js';
 
 const SAVE_KEY = 'jeetu_birthday_case_save_v2';
 
@@ -113,6 +115,22 @@ export class MysteryEngine {
     this.carouselRide = false;
     this.carouselSpeed = 1.0;
 
+    // Armory & store interactions state
+    this.equippedWeaponId = null;
+    this.ammo = 0;
+    this.maxAmmo = 0;
+    this.fireCooldown = 0;
+    this.recoilAmt = 0;
+    this.reloadTimer = 0;
+    this._weaponViewMesh = null;
+    this.activeBook = null;
+    this.bookIdx = 0;
+    this.cupcakesCollected = 0;
+    this.balloonsPopped = 0;
+    this._dragDist = 0;
+    this._aimOrigin = new THREE.Vector3();
+    this._aimDir = new THREE.Vector3();
+
     // Active overlays
     this.activeClue = null;
     this.activeDialogue = null;
@@ -187,6 +205,7 @@ export class MysteryEngine {
 
     this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.15, 360);
     this.camera.position.set(10, 4.2, 42);
+    this.scene.add(this.camera);
 
     // Studio environment reflection via RoomEnvironment on all devices
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -301,10 +320,17 @@ export class MysteryEngine {
       }
       if (e.code === 'KeyR' && this.activeVehicle) {
         this.resetVehicleOnTrack();
+      } else if (e.code === 'KeyR' && this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
+        this.reloadWeapon();
+      }
+      if (e.code === 'KeyF' && this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
+        this.fireWeapon();
       }
       if (e.code === 'KeyE' || e.code === 'Enter') {
         if (this.state === M_STATES.PLAYING) {
-          if (this.activeVehicle) this.exitVehicle();
+          if (this.activeBook) {
+            this.closeBook();
+          } else if (this.activeVehicle) this.exitVehicle();
           else this.triggerInteract();
         }
         else if (this.state === M_STATES.DIALOGUE) this.advanceDialogue();
@@ -316,6 +342,10 @@ export class MysteryEngine {
         else if (this.state === M_STATES.NOTEBOOK) this.setState(M_STATES.PLAYING);
       }
       if (e.code === 'Escape') {
+        if (this.activeBook) {
+          this.closeBook();
+          return;
+        }
         if (this.photoMode) {
           this.setPhotoMode(false);
           return;
@@ -357,6 +387,7 @@ export class MysteryEngine {
     };
     this._onPtrDown = (e) => {
       this._dragging = true;
+      this._dragDist = 0;
       this._lastPtrX = e.clientX;
       this._lastPtrY = e.clientY;
     };
@@ -364,13 +395,20 @@ export class MysteryEngine {
       if (!this._dragging || this.state !== M_STATES.PLAYING) return;
       const dx = e.clientX - this._lastPtrX;
       const dy = e.clientY - this._lastPtrY;
+      this._dragDist += Math.hypot(dx, dy);
       this._lastPtrX = e.clientX;
       this._lastPtrY = e.clientY;
       const s = 0.0052 * this.settings.mouseSens;
       this.camYaw -= dx * s;
       this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * s, -0.18, 0.92);
     };
-    this._onPtrUp = () => { this._dragging = false; };
+    this._onPtrUp = () => {
+      const wasClick = this._dragging && this._dragDist < 6;
+      this._dragging = false;
+      if (wasClick && this.equippedWeaponId && !this.activeVehicle && !this.activeBook && this.state === M_STATES.PLAYING) {
+        this.fireWeapon();
+      }
+    };
     this._onWheel = (e) => {
       if (this.state !== M_STATES.PLAYING) return;
       this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 2.4, 7.8);
@@ -475,6 +513,10 @@ export class MysteryEngine {
     this._syncRacingProps();
     this.activeBenchView = null;
     this.carouselRide = false;
+    this.holsterWeapon(true);
+    this.activeBook = null;
+    this.cupcakesCollected = 0;
+    this.balloonsPopped = 0;
     this.photoMode = false;
     this.candlesLit = true;
     this.cakeSliced = false;
@@ -1169,6 +1211,41 @@ export class MysteryEngine {
           };
         }
       }
+      // 6b. Armory Weapons & Ammo Refill Crates
+      for (const w of Object.values(ARMORY_WEAPONS)) {
+        const d = Math.hypot(x - w.pedestal.x, z - w.pedestal.z);
+        if (d < 2.6 && d < bestD) {
+          bestD = d;
+          best = {
+            kind: 'weapon',
+            id: w.id,
+            label: this.equippedWeaponId === w.id ? `Holster · ${w.shortName}` : `Equip · ${w.name}`,
+            data: w,
+          };
+        }
+      }
+      const dAmmo = Math.hypot(x - -62.2, z - -2.4);
+      if (dAmmo < 2.8 && dAmmo < bestD && this.equippedWeaponId) {
+        bestD = dAmmo;
+        best = {
+          kind: 'ammo_refill',
+          id: 'ammo_crates',
+          label: 'Reload & Top Up Ammo',
+        };
+      }
+      // 6c. Free Birthday Store Gifts & Library Books (ordered by Jaiuu for Jeetu!)
+      for (const g of STORE_GIFTS) {
+        const d = Math.hypot(x - g.x, z - g.z);
+        if (d < 2.6 && d < bestD) {
+          bestD = d;
+          best = {
+            kind: 'store_gift',
+            id: g.id,
+            label: g.label,
+            data: g,
+          };
+        }
+      }
       // 7. Drivable Supercars & Italian Scooters!
       if (!this.activeVehicle && this.venue.vehicles) {
         for (const v of this.venue.vehicles) {
@@ -1199,6 +1276,7 @@ export class MysteryEngine {
     this.audio.unlock();
     this.activeBenchView = null;
     this.carouselRide = false;
+    this.holsterWeapon(true);
     this.activeVehicle = vehicle;
     const seatedScale = vehicle.spec.kind === 'supercar' ? (vehicle.spec.openTop ? 0.55 : 0.46) : 0.61;
     this.jeetuRig.root.scale.setScalar(seatedScale);
@@ -1471,6 +1549,43 @@ export class MysteryEngine {
       this.activeBenchView = this.activeBenchView?.id === b.id ? null : b;
       this.audio.playClick();
       this._showToast(this.activeBenchView ? `Relaxing — ${b.label}. Move or press E to stand.` : 'Stood up.');
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'weapon') {
+      const w = target.data;
+      if (this.equippedWeaponId === w.id) {
+        this.holsterWeapon();
+      } else {
+        this.equipWeapon(w.id);
+      }
+      return;
+    }
+    if (target.kind === 'ammo_refill') {
+      this.reloadWeapon(true);
+      return;
+    }
+    if (target.kind === 'store_gift') {
+      const g = target.data;
+      if (g.kind === 'book') {
+        const book = BIRTHDAY_BOOKS[this.bookIdx % BIRTHDAY_BOOKS.length];
+        this.bookIdx += 1;
+        this.activeBook = book;
+        this.audio.playClick();
+        this._emit(true);
+        return;
+      }
+      if (g.kind === 'whistle') {
+        this.audio.playWhistle();
+      } else if (g.kind === 'charter') {
+        this.audio.playStampChime();
+      } else {
+        this.audio.playGiftChime();
+      }
+      if (g.kind === 'cupcake') {
+        this.cupcakesCollected += 1;
+      }
+      this._showToast(g.toast);
       this._emit(true);
       return;
     }
@@ -2311,9 +2426,131 @@ export class MysteryEngine {
     this._curCamLook.lerp(_camLook, 1 - Math.exp(-lam * dt));
     this.camera.lookAt(this._curCamLook);
 
+    // Update detailed equipped firearm view-model (bob, recoil kick & reload dip)
+    if (this._weaponViewMesh) {
+      const showGun = Boolean(this.equippedWeaponId && !this.activeVehicle && !this.photoMode && !this.activeBenchView && !this.carouselRide && this.state === M_STATES.PLAYING);
+      this._weaponViewMesh.visible = showGun;
+      if (showGun) {
+        const isRevolver = this.equippedWeaponId === 'revolver';
+        const baseX = isRevolver ? 0.22 : 0.21;
+        const baseY = isRevolver ? -0.18 : -0.20;
+        const baseZ = isRevolver ? -0.44 : -0.52;
+        const moveBob = Math.min(1, Math.abs(this.player.speed) / 3.8);
+        const bobX = Math.cos(t * 7.5) * 0.008 * moveBob;
+        const bobY = Math.abs(Math.sin(t * 7.5)) * 0.01 * moveBob;
+        const reloadDip = this.reloadTimer > 0 ? Math.sin((this.reloadTimer / 1.05) * Math.PI) * 0.16 : 0;
+        this.recoilAmt = THREE.MathUtils.damp(this.recoilAmt, 0, 14, dt);
+        this._weaponViewMesh.position.set(
+          baseX + bobX,
+          baseY - bobY - reloadDip + this.recoilAmt * 0.03,
+          baseZ + this.recoilAmt * 0.11
+        );
+        this._weaponViewMesh.rotation.set(
+          -this.recoilAmt * 0.45 - reloadDip * 1.4,
+          Math.PI + 0.03,
+          0
+        );
+      }
+    }
+
     // Keep tight directional shadow frustum following Jeetu
     this.sun.target.position.set(this.player.x, this.player.y, this.player.z);
     this.sun.position.set(this.player.x + 18, this.player.y + 28, this.player.z + 22);
+  }
+
+  equipWeapon(id) {
+    const spec = ARMORY_WEAPONS[id];
+    if (!spec) return;
+    if (this._weaponViewMesh) {
+      this.camera.remove(this._weaponViewMesh);
+      this._weaponViewMesh = null;
+    }
+    const mesh = buildDetailedWeapon(id);
+    mesh.scale.setScalar(id === 'revolver' ? 1.15 : 0.92);
+    this.camera.add(mesh);
+    this._weaponViewMesh = mesh;
+    this.equippedWeaponId = id;
+    this.maxAmmo = spec.magSize;
+    this.ammo = spec.magSize;
+    this.fireCooldown = 0;
+    this.reloadTimer = 0;
+    this.recoilAmt = 0;
+    this.audio.playReload();
+    this._showToast(`Equipped ${spec.name} — Click or press F to pop balloons · R to reload!`);
+    this._emit(true);
+  }
+
+  holsterWeapon(silent = false) {
+    if (!this.equippedWeaponId && !this._weaponViewMesh) return;
+    if (this._weaponViewMesh) {
+      this.camera.remove(this._weaponViewMesh);
+      this._weaponViewMesh = null;
+    }
+    this.equippedWeaponId = null;
+    this.ammo = 0;
+    this.maxAmmo = 0;
+    this.reloadTimer = 0;
+    this.recoilAmt = 0;
+    if (!silent) {
+      this.audio.playClick();
+      this._showToast('Weapon holstered.');
+      this._emit(true);
+    }
+  }
+
+  reloadWeapon(fromCrate = false) {
+    if (!this.equippedWeaponId) return;
+    const spec = ARMORY_WEAPONS[this.equippedWeaponId];
+    if (!spec) return;
+    if (!fromCrate && this.ammo >= spec.magSize) {
+      this._showToast(`${spec.shortName} magazine is already full.`);
+      return;
+    }
+    this.reloadTimer = 0.85;
+    this.ammo = spec.magSize;
+    this.audio.playReload();
+    this._showToast(fromCrate ? `Ammo crate topped up! (${spec.magSize}/${spec.magSize})` : `Reloading ${spec.shortName}...`);
+    this._emit(true);
+  }
+
+  fireWeapon() {
+    if (!this.equippedWeaponId || this.activeVehicle || this.state !== M_STATES.PLAYING) return;
+    const spec = ARMORY_WEAPONS[this.equippedWeaponId];
+    if (!spec || this.fireCooldown > 0 || this.reloadTimer > 0) return;
+    if (this.ammo <= 0) {
+      this.reloadWeapon();
+      return;
+    }
+    this.audio.unlock();
+    this.ammo -= 1;
+    this.fireCooldown = spec.fireCooldown;
+    this.recoilAmt = spec.recoil * 1.4;
+    this.audio.playGunshot(spec.id);
+
+    this.camera.getWorldPosition(this._aimOrigin);
+    this.camera.getWorldDirection(this._aimDir);
+    if (spec.spread > 0) {
+      this._aimDir.x += (Math.random() - 0.5) * spec.spread;
+      this._aimDir.y += (Math.random() - 0.5) * spec.spread;
+      this._aimDir.z += (Math.random() - 0.5) * spec.spread;
+      this._aimDir.normalize();
+    }
+    const hit = this.venue?.armory?.raycastBalloon?.(this._aimOrigin, this._aimDir, spec.range);
+    if (hit) {
+      this.balloonsPopped = this.venue.armory.poppedTotal;
+      this.audio.playBalloonPop();
+      this._showToast(`POP! Balloon target hit (${this.balloonsPopped} popped!)`);
+    } else if (this.ammo === 0) {
+      this._showToast(`Out of rounds — press R to reload ${spec.shortName}.`);
+    }
+    this._emit(true);
+  }
+
+  closeBook() {
+    if (!this.activeBook) return;
+    this.activeBook = null;
+    this.audio.playClick();
+    this._emit(true);
   }
 
   _tick = () => {
@@ -2330,6 +2567,12 @@ export class MysteryEngine {
         this.toast = null;
         this._emit(true);
       }
+    }
+
+    if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    if (this.reloadTimer > 0) {
+      this.reloadTimer = Math.max(0, this.reloadTimer - dt);
+      if (this.reloadTimer === 0) this._emit(true);
     }
 
     if (this.state === M_STATES.PLAYING) {
@@ -2517,6 +2760,27 @@ export class MysteryEngine {
           color: rv.color,
         })),
       },
+      armory: this.equippedWeaponId
+        ? {
+            weaponId: this.equippedWeaponId,
+            weaponName: ARMORY_WEAPONS[this.equippedWeaponId]?.name || '',
+            shortName: ARMORY_WEAPONS[this.equippedWeaponId]?.shortName || '',
+            ammo: this.ammo,
+            maxAmmo: this.maxAmmo,
+            reloading: this.reloadTimer > 0,
+            balloonsPopped: this.balloonsPopped,
+          }
+        : {
+            weaponId: null,
+            weaponName: '',
+            shortName: '',
+            ammo: 0,
+            maxAmmo: 0,
+            reloading: false,
+            balloonsPopped: this.balloonsPopped,
+          },
+      activeBook: this.activeBook,
+      cupcakesCollected: this.cupcakesCollected,
       toast: this.toast,
       muted: this.muted,
       settings: { ...this.settings },

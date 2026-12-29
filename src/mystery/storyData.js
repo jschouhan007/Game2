@@ -359,6 +359,19 @@ export const ZONES = {
     mood: 'daylight',
     shortDesc: 'Sweeping Monaco-style perimeter racetrack looping outside the city with boost pads, Trophy Stars, and timed laps.',
   },
+  armory: {
+    id: 'armory',
+    name: 'Jaiuu & Co. Armory & Range',
+    floor: 0,
+    surface: 'wood',
+    fogColor: 0xdcecf7,
+    fogDensity: 0,
+    bgColor: 0x8cc2eb,
+    rainLevel: 0,
+    spawn: { x: -46.5, y: 0, z: 8.5, yaw: Math.PI },
+    mood: 'daylight',
+    shortDesc: 'Heritage armory showroom with detailed Peacemaker revolver, lever & scoped rifles, ammo counter, and fairground balloon gallery.',
+  },
 };
 
 export const CLUES = {
@@ -848,8 +861,14 @@ export const WARDROBE_HATS = [
 
 export const SCENIC_BENCHES = [
   { id: 'bench_windmill', label: 'Windmill View', x: -55.8, z: 37.8, camOff: { x: -4.0, y: 3.4, z: 5.5 }, look: { x: -60.0, y: 6.8, z: 19.5 } },
+  { id: 'bench_mill_lawn', label: 'Toy Shop Corner', x: -49.5, z: 37.8, camOff: { x: -3.2, y: 2.9, z: -4.2 }, look: { x: -48.5, y: 2.6, z: 46.5 } },
+  { id: 'bench_mill_walk', label: 'Artisan Promenade', x: -40.8, z: 38.0, camOff: { x: 3.8, y: 2.8, z: 3.2 }, look: { x: -60.0, y: 5.2, z: 20.0 } },
+  { id: 'bench_lane_hotel', label: 'Marigold Lane Bench', x: 8.8, z: 21.8, camOff: { x: 3.6, y: 2.5, z: 4.8 }, look: { x: 0.0, y: 3.6, z: 18.0 } },
   { id: 'bench_canal', label: 'Canal Bridge View', x: 67.6, z: 22.2, camOff: { x: 4.0, y: 3.2, z: -4.5 }, look: { x: 59.5, y: 1.4, z: 30.0 } },
   { id: 'bench_park', label: 'Rose Gazebo View', x: 41.2, z: 2.2, camOff: { x: -3.5, y: 2.8, z: 4.0 }, look: { x: 45.2, y: 2.6, z: -5.0 } },
+  { id: 'bench_park_east', label: 'Vineyard Arbor View', x: 49.2, z: 2.2, camOff: { x: 3.5, y: 2.8, z: 4.2 }, look: { x: 45.2, y: 2.8, z: -5.0 } },
   { id: 'bench_carousel', label: 'Carousel View', x: -4.0, z: 57.2, camOff: { x: 0, y: 3.2, z: -5.5 }, look: { x: -4.0, y: 2.8, z: 66.5 } },
+  { id: 'bench_square_east', label: 'Festival East Bench', x: 5.8, z: 75.0, camOff: { x: 4.2, y: 3.1, z: 4.0 }, look: { x: -4.0, y: 2.8, z: 66.5 } },
+  { id: 'bench_square_west', label: 'Festival West Bench', x: -13.8, z: 75.0, camOff: { x: -4.2, y: 3.1, z: 4.0 }, look: { x: -4.0, y: 2.8, z: 66.5 } },
 ];
 

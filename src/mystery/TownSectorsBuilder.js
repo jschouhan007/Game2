@@ -1114,7 +1114,9 @@ export class TownSectorsBuilder {
     // West wall split cleanly around West Grand Prix Gateway (z: 25.5..36.5)
     this._box(1.0, 1.35, 14.5, wall, -74.5, 0.68, 18.25);
     this._box(1.0, 1.35, 16.5, wall, -74.5, 0.68, 44.75);
-    this._box(40.0, 1.35, 1.0, wall, -54.5, 0.68, 12.2);
+    // North-West wall split cleanly around Armory & Balloon Range Gateway (x: -52.0..-41.0)
+    this._box(22.5, 1.35, 1.0, wall, -63.25, 0.68, 12.2);
+    this._box(7.0, 1.35, 1.0, wall, -37.5, 0.68, 12.2);
     // South wall split cleanly around South Grand Prix Gateway (x: -9.5..+1.5)
     this._box(27.5, 1.35, 1.0, wall, -23.25, 0.68, 79.0);
     this._box(29.5, 1.35, 1.0, wall, 16.25, 0.68, 79.0);
@@ -1122,7 +1124,8 @@ export class TownSectorsBuilder {
     // Outer world perimeter colliders matching the split drive-through gateways
     this._col(-75.4, -73.8, 11.5, 25.5, 0, 12, true, 'outer_west_n');
     this._col(-75.4, -73.8, 36.5, 53.5, 0, 12, true, 'outer_west_s');
-    this._col(-74.5, -34.0, 11.5, 13.0, 0, 12, true, 'outer_nw');
+    this._col(-74.5, -52.0, 11.5, 13.0, 0, 12, true, 'outer_nw_w');
+    this._col(-41.0, -34.0, 11.5, 13.0, 0, 12, true, 'outer_nw_e');
     this._col(-74.5, -35.8, 51.0, 52.8, 0, 12, true, 'outer_sw');
     this._col(-36.6, -35.0, 51.5, 80.0, 0, 12, true, 'outer_ave_w');
     this._col(-36.5, -9.5, 78.2, 79.8, 0, 12, true, 'outer_south_w');
