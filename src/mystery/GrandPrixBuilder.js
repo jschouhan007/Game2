@@ -160,37 +160,38 @@ export class GrandPrixBuilder {
     c.width = 512;
     c.height = 512;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#33363c';
+    // Rich freshly-laid black coal-tar base
+    ctx.fillStyle = '#141518';
     ctx.fillRect(0, 0, 512, 512);
-    // Subtle dark tire-rubber racing groove along center-lanes
+    // Deep jet-black rubberized racing grooves along both wheel tracks
     const g1 = ctx.createLinearGradient(0, 0, 512, 0);
-    g1.addColorStop(0.0, 'rgba(30,32,36,0.2)');
-    g1.addColorStop(0.18, 'rgba(20,22,26,0.42)');
-    g1.addColorStop(0.5, 'rgba(56,60,68,0.1)');
-    g1.addColorStop(0.82, 'rgba(20,22,26,0.42)');
-    g1.addColorStop(1.0, 'rgba(30,32,36,0.2)');
+    g1.addColorStop(0.0, 'rgba(8,9,11,0.35)');
+    g1.addColorStop(0.22, 'rgba(4,5,6,0.72)');
+    g1.addColorStop(0.5, 'rgba(28,30,35,0.22)');
+    g1.addColorStop(0.78, 'rgba(4,5,6,0.72)');
+    g1.addColorStop(1.0, 'rgba(8,9,11,0.35)');
     ctx.fillStyle = g1;
     ctx.fillRect(0, 0, 512, 512);
-    // Crisp asphalt grain
+    // Fine coal-tar aggregate micro-speckle for crisp close-up realism
     let seed = 4201;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    ctx.fillStyle = 'rgba(255,255,255,0.045)';
-    for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = 'rgba(255,255,255,0.032)';
+    for (let i = 0; i < 3200; i++) {
       ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
     }
-    ctx.fillStyle = 'rgba(15,18,22,0.08)';
-    for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    for (let i = 0; i < 3200; i++) {
       ctx.fillRect(rand() * 512, rand() * 512, 2, 2);
     }
-    // Crisp painted white track edge lines
-    ctx.fillStyle = '#f2f0e9';
+    // Crisp high-contrast white painted track edge lines
+    ctx.fillStyle = '#f7f5f0';
     ctx.fillRect(14, 0, 12, 512);
     ctx.fillRect(486, 0, 12, 512);
     // Subtle center dashed racing reference ticks
-    ctx.fillStyle = 'rgba(242,240,233,0.22)';
+    ctx.fillStyle = 'rgba(247,245,240,0.26)';
     for (let y = 24; y < 512; y += 128) {
       ctx.fillRect(252, y, 8, 56);
     }
@@ -281,12 +282,12 @@ export class GrandPrixBuilder {
     runoff.receiveShadow = true;
     this.group.add(runoff);
 
-    // 2. Main 11.2 m wide asphalt circuit ribbon
+    // 2. Main 11.2 m wide black coal-tar circuit ribbon
     const asphaltGeo = this._buildRibbonGeometry(-TRACK_HALF_WIDTH, TRACK_HALF_WIDTH, 0.008, 72);
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: this._makeAsphaltTex(),
-      roughness: 0.84,
-      metalness: 0.04,
+      roughness: 0.72,
+      metalness: 0.08,
     });
     const asphalt = new THREE.Mesh(asphaltGeo, asphaltMat);
     asphalt.receiveShadow = true;
@@ -319,7 +320,7 @@ export class GrandPrixBuilder {
   }
 
   _buildConnectors() {
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x383c44, roughness: 0.86, metalness: 0.02 });
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x16171b, roughness: 0.74, metalness: 0.06 });
     const curbMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.82 });
     const redMat = new THREE.MeshStandardMaterial({ color: 0xc2272f, roughness: 0.62 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: 0.65 });
@@ -588,7 +589,7 @@ export class GrandPrixBuilder {
     // 2. Pit Lane & 3 Open Racing Team Garages (shifted east of South Connector: x: 4..58, z: 82..88.5)
     const pitApron = new THREE.Mesh(
       new THREE.BoxGeometry(52, 0.04, 6.8),
-      new THREE.MeshStandardMaterial({ color: 0x434852, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.76, metalness: 0.06 })
     );
     pitApron.position.set(28, -0.004, 85.4);
     pitApron.receiveShadow = true;

@@ -1730,8 +1730,9 @@ export class MysteryEngine {
       const { sample, dist } = gp.getNearestTrackSample(x, z);
       if (sample && dist < 16.5) {
         const lat = (x - sample.x) * sample.rx + (z - sample.z) * sample.rz;
-        const maxOuter = 7.4 - r;
-        const maxInner = -7.4 + r;
+        // Align invisible barrier cleanly with physical Armco rails (±8.0 m) so curbs stay 100% drivable!
+        const maxOuter = 8.15 - r;
+        const maxInner = -8.15 + r;
         const inGap = gp._isInConnectorGap(x, z);
         const inPit = x >= 2 && x <= 58 && z >= 79 && z <= 92;
         if (lat > maxOuter && lat < maxOuter + 6.5) {
@@ -1821,25 +1822,27 @@ export class MysteryEngine {
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
     const boostMult = this.boostTimer > 0 ? 1.45 : 1.0;
 
-    // Longitudinal acceleration, braking, reverse, rolling resistance
+    // Longitudinal acceleration, braking, reverse & realistic low coasting drag
+    const targetTop = sp.maxSpeed * boostMult;
     if (handbrake) {
       const drop = sp.brakeDecel * 1.15 * dt;
       if (Math.abs(v.speed) <= drop) v.speed = 0;
       else v.speed -= Math.sign(v.speed) * drop;
     } else if (throttle > 0.05 && brake < 0.05) {
       if (v.speed < 0) v.speed += sp.brakeDecel * dt;
-      else v.speed += sp.accel * boostMult * throttle * dt;
+      else if (v.speed < targetTop) v.speed = Math.min(targetTop, v.speed + sp.accel * boostMult * throttle * dt);
+      else v.speed = THREE.MathUtils.damp(v.speed, targetTop, 1.8, dt); // Smooth bleed after boost ends!
     } else if (brake > 0.05 && throttle < 0.05) {
       if (v.speed > 0.4) v.speed -= sp.brakeDecel * brake * dt;
       else v.speed -= sp.accel * 0.52 * brake * dt;
     } else if (this.boostTimer > 0) {
-      v.speed = THREE.MathUtils.damp(v.speed, sp.maxSpeed * boostMult * 0.9, 4, dt);
+      v.speed = THREE.MathUtils.damp(v.speed, targetTop * 0.92, 4, dt);
     } else {
-      // Natural drag & coasting
-      v.speed *= Math.exp(-1.9 * dt);
+      // Natural free-rolling coast instead of heavy mud drag
+      v.speed *= Math.exp(-0.55 * dt);
       if (Math.abs(v.speed) < 0.08) v.speed = 0;
     }
-    v.speed = THREE.MathUtils.clamp(v.speed, -sp.reverseSpeed, sp.maxSpeed * boostMult);
+    if (v.speed < -sp.reverseSpeed) v.speed = -sp.reverseSpeed;
 
     // Steering angular velocity scales smoothly with vehicle speed (tighter drift on handbrake)
     const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 4.2, 0, 1);
@@ -1852,8 +1855,10 @@ export class MysteryEngine {
     const nx = v.x + Math.sin(v.yaw) * v.speed * dt;
     const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
     const safe = this._resolveVehicleCollisions(nx, nz, v);
-    if (Math.hypot(safe.x - nx, safe.z - nz) > 0.08) {
-      v.speed *= 0.86; // Smooth guardrail slide instead of hard bounce stop!
+    const pushDist = Math.hypot(safe.x - nx, safe.z - nz);
+    if (pushDist > 0.16) {
+      // Gentle tangential friction along rails instead of slamming speed down 14% per frame!
+      v.speed *= Math.max(0.92, 1 - 0.65 * dt);
     }
     v.x = safe.x;
     v.z = safe.z;
