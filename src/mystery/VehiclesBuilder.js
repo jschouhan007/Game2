@@ -41,7 +41,7 @@ export const VEHICLE_SPECS = [
     subtitle: 'Track Edition V12 · Windmill Quarter',
     x: -46.5,
     z: 30.2,
-    yaw: Math.PI / 2,
+    yaw: -Math.PI / 2,
     bodyColor: '#e2a81d',
     accentColor: '#181a1e',
     caliperColor: '#c92a2a',

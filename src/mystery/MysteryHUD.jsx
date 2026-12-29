@@ -761,8 +761,8 @@ function VillageMapModal({
               {gpPointsStr && (
                 <g onClick={() => onJump('grand_prix')} style={{ cursor: 'pointer' }}>
                   {/* Paved village-to-circuit access ramps */}
-                  <rect x="-8" y="76" width="8" height="20" fill="#5e6167" stroke="#c8c2b4" strokeWidth="0.4" />
-                  <rect x="-100" y="27" width="28" height="8" fill="#5e6167" stroke="#c8c2b4" strokeWidth="0.4" />
+                  <rect x="-8.8" y="72" width="9.6" height="24" fill="#5e6167" stroke="#f5be2c" strokeWidth="0.45" />
+                  <rect x="-101" y="26.2" width="47" height="9.6" fill="#5e6167" stroke="#f5be2c" strokeWidth="0.45" />
                   {/* Circuit asphalt outer curb + surface + center line */}
                   <polygon
                     points={gpPointsStr}

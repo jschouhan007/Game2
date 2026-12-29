@@ -1676,20 +1676,20 @@ export class MysteryEngine {
       if (v.x <= 54.0 - r + 0.5) x = 54.0 - r;
       else if (v.x >= 66.0 + r - 0.5) x = 66.0 + r;
     }
-    // Smooth outer guardrail sliding when driving along the Grand Prix perimeter circuit
+    // Smooth outer/inner guardrail sliding ONLY when actually near the Grand Prix circuit
     const gp = this.venue?.grandPrix;
-    if (gp && (z > 82 || z < -40 || x < -80 || x > 82)) {
-      const { sample } = gp.getNearestTrackSample(x, z);
-      if (sample) {
+    if (gp) {
+      const { sample, dist } = gp.getNearestTrackSample(x, z);
+      if (sample && dist < 16.5) {
         const lat = (x - sample.x) * sample.rx + (z - sample.z) * sample.rz;
         const maxOuter = 7.4 - r;
         const maxInner = -7.4 + r;
         const inGap = gp._isInConnectorGap(x, z);
-        const inPit = x >= -28 && x <= 28 && z >= 80 && z <= 91;
-        if (lat > maxOuter) {
+        const inPit = x >= 2 && x <= 58 && z >= 79 && z <= 92;
+        if (lat > maxOuter && lat < maxOuter + 6.5) {
           x -= sample.rx * (lat - maxOuter);
           z -= sample.rz * (lat - maxOuter);
-        } else if (lat < maxInner && !inGap && !inPit) {
+        } else if (lat < maxInner && lat > maxInner - 5.0 && !inGap && !inPit) {
           x -= sample.rx * (lat - maxInner);
           z -= sample.rz * (lat - maxInner);
         }

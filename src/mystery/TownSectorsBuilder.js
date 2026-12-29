@@ -1109,17 +1109,24 @@ export class TownSectorsBuilder {
 
   _buildOuterPerimeters() {
     // Low stone border walls enclosing the expanded village districts
+    // with wide 11 m drive-through gateways to the Marigold Grand Prix Circuit!
     const wall = this.pbr.dressedStone('#c9bda8', [12, 1]);
-    this._box(1.0, 1.35, 42.0, wall, -74.5, 0.68, 32.0);
+    // West wall split cleanly around West Grand Prix Gateway (z: 25.5..36.5)
+    this._box(1.0, 1.35, 14.5, wall, -74.5, 0.68, 18.25);
+    this._box(1.0, 1.35, 16.5, wall, -74.5, 0.68, 44.75);
     this._box(40.0, 1.35, 1.0, wall, -54.5, 0.68, 12.2);
-    this._box(68.0, 1.35, 1.0, wall, -3.0, 0.68, 79.0);
+    // South wall split cleanly around South Grand Prix Gateway (x: -9.5..+1.5)
+    this._box(27.5, 1.35, 1.0, wall, -23.25, 0.68, 79.0);
+    this._box(29.5, 1.35, 1.0, wall, 16.25, 0.68, 79.0);
     this._box(42.0, 1.35, 1.0, wall, 56.0, 0.68, -21.5);
-    // Outer world invisible perimeter colliders keeping players neatly inside all 4 sectors
-    this._col(-75.4, -73.8, 11.5, 53.5, 0, 12, true, 'outer_west');
+    // Outer world perimeter colliders matching the split drive-through gateways
+    this._col(-75.4, -73.8, 11.5, 25.5, 0, 12, true, 'outer_west_n');
+    this._col(-75.4, -73.8, 36.5, 53.5, 0, 12, true, 'outer_west_s');
     this._col(-74.5, -34.0, 11.5, 13.0, 0, 12, true, 'outer_nw');
     this._col(-74.5, -35.8, 51.0, 52.8, 0, 12, true, 'outer_sw');
     this._col(-36.6, -35.0, 51.5, 80.0, 0, 12, true, 'outer_ave_w');
-    this._col(-36.5, 31.0, 78.2, 79.8, 0, 12, true, 'outer_south');
+    this._col(-36.5, -9.5, 78.2, 79.8, 0, 12, true, 'outer_south_w');
+    this._col(1.5, 31.0, 78.2, 79.8, 0, 12, true, 'outer_south_e');
     this._col(29.2, 31.0, 53.5, 80.0, 0, 12, true, 'outer_se');
     this._col(76.2, 77.8, -22.0, 54.0, 0, 12, true, 'outer_east');
     this._col(35.0, 77.5, -22.4, -20.8, 0, 12, true, 'outer_ne');

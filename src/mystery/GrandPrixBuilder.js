@@ -90,10 +90,10 @@ export class GrandPrixBuilder {
 
   /** Check whether a world point sits inside the two wide open town access ramps. */
   _isInConnectorGap(x, z) {
-    // South Festival Square connector (x: -10..+2, z: 76..95)
-    if (x >= -10.5 && x <= 2.5 && z >= 76 && z <= 95) return true;
-    // West Windmill connector (x: -99..-71, z: 26..36)
-    if (x >= -99 && x <= -71 && z >= 26 && z <= 36) return true;
+    // South Festival Square connector (x: -10.5..+2.5, z: 72..96)
+    if (x >= -10.5 && x <= 2.5 && z >= 72 && z <= 96) return true;
+    // West Windmill connector (x: -103..-68, z: 25..37)
+    if (x >= -103 && x <= -68 && z >= 25 && z <= 37) return true;
     return false;
   }
 
@@ -306,32 +306,99 @@ export class GrandPrixBuilder {
   }
 
   _buildConnectors() {
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x3b3f47, roughness: 0.86, metalness: 0.02 });
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x383c44, roughness: 0.86, metalness: 0.02 });
     const curbMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.82 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xc2272f, roughness: 0.62 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf6f2ea, roughness: 0.65 });
+    const arrowMat = new THREE.MeshStandardMaterial({ color: 0xf5be2c, roughness: 0.6 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x262c36, roughness: 0.45, metalness: 0.65 });
 
-    // South Festival Square Connector -> Main Straight (x: -4, z: 77..92)
-    const southRoad = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.03, 18.0), roadMat);
-    southRoad.position.set(-4.0, -0.005, 84.5);
+    // 1. South Festival Square Boulevard -> Start/Finish Straight (x: -4, z: 72.2..96.0)
+    const southRoad = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.03, 24.0), roadMat);
+    southRoad.position.set(-4.0, -0.004, 84.2);
     southRoad.receiveShadow = true;
     this.group.add(southRoad);
-    for (const sx of [-8.8, 0.8]) {
-      const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, 16.5), curbMat);
-      c.position.set(sx, 0.05, 84.0);
+    for (const sx of [-9.0, 1.0]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 18.0), curbMat);
+      c.position.set(sx, 0.055, 81.5);
       this.group.add(c);
     }
+    // Painted dashed center guide + yellow directional chevrons heading SOUTH (+Z)
+    for (let z = 74.5; z <= 88.5; z += 4.2) {
+      const chevL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.8), arrowMat);
+      chevL.position.set(-4.58, 0.022, z);
+      chevL.rotation.y = 0.68;
+      const chevR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.8), arrowMat);
+      chevR.position.set(-3.42, 0.022, z);
+      chevR.rotation.y = -0.68;
+      this.group.add(chevL, chevR);
+    }
 
-    // West Windmill Quarter Connector -> West S-Curve (x: -99..-72, z: 27..35)
-    const westRoad = new THREE.Mesh(new THREE.BoxGeometry(26.5, 0.03, 8.6), roadMat);
-    westRoad.position.set(-85.0, -0.005, 31.0);
+    // 2. West Windmill Quarter Boulevard -> West S-Curve (x: -101.0..-54.0, z: 26.2..35.8)
+    const westRoad = new THREE.Mesh(new THREE.BoxGeometry(47.0, 0.03, 9.6), roadMat);
+    westRoad.position.set(-77.5, -0.004, 31.0);
     westRoad.receiveShadow = true;
     this.group.add(westRoad);
-    for (const sz of [26.5, 35.5]) {
-      const c = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.12, 0.45), curbMat);
-      c.position.set(-83.5, 0.05, sz);
+    for (const sz of [26.0, 36.0]) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.14, 0.45), curbMat);
+      c.position.set(-84.5, 0.055, sz);
       this.group.add(c);
     }
+    // Painted yellow directional chevrons heading WEST (-X) straight into the track!
+    for (let x = -58; x >= -89; x -= 6.0) {
+      const chevT = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.8), arrowMat);
+      chevT.position.set(x, 0.022, 30.42);
+      chevT.rotation.y = Math.PI / 2 + 0.68;
+      const chevB = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 1.8), arrowMat);
+      chevB.position.set(x, 0.022, 31.58);
+      chevB.rotation.y = Math.PI / 2 - 0.68;
+      this.group.add(chevT, chevB);
+    }
 
-    // Directional crisp wooden/brass signs guiding players straight to the circuit
+    // 3. Bold Checkered Racing Gateway Arches spanning the open village walls (11.4 m clear!)
+    const makeGateArch = (x, z, rotY, title, sub) => {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      for (const sx of [-5.7, 5.7]) {
+        // Striped crimson/white pier base + tall dark steel tower
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.2, 0.95), redMat);
+        pier.position.set(sx, 1.1, 0);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.65, 0.98), whiteMat);
+        cap.position.set(sx, 2.52, 0);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.6, 0.48), steelMat);
+        post.position.set(sx, 4.65, 0);
+        g.add(pier, cap, post);
+      }
+      // Overhead racing banner beam + checkered border strip
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(12.6, 1.45, 0.62), steelMat);
+      beam.position.set(0, 5.95, 0);
+      const checkerStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(12.2, 0.42),
+        new THREE.MeshStandardMaterial({ map: this._makeCheckeredTex(), roughness: 0.72 })
+      );
+      checkerStrip.position.set(0, 5.05, 0.34);
+      const checkerBack = checkerStrip.clone();
+      checkerBack.rotation.y = Math.PI;
+      checkerBack.position.z = -0.34;
+      const signFront = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.4, 1.25),
+        this.pbr.signTexture(title, { bg: '#a8222e', fg: '#fff8ec', sub, border: '#f5c342', width: 640, height: 120 })
+      );
+      signFront.position.set(0, 5.95, 0.34);
+      const signBack = signFront.clone();
+      signBack.rotation.y = Math.PI;
+      signBack.position.z = -0.34;
+      g.add(beam, checkerStrip, checkerBack, signFront, signBack);
+      this.group.add(g);
+    };
+
+    // West Track Entry Gate (visible right down Marigold Lane past the Windmill!)
+    makeGateArch(-74.5, 31.0, Math.PI / 2, 'GRAND PRIX CIRCUIT', 'DRIVE STRAIGHT AHEAD · WEST PADDOCK ENTRY');
+    // South Track Entry Gate (visible straight across Festival Carousel Square!)
+    makeGateArch(-4.0, 79.0, Math.PI, 'GRAND PRIX CIRCUIT', 'START / FINISH · GRANDSTAND & PIT GARAGES');
+
+    // 4. Crisp Roadside Signpost right on Marigold Lane near the Hotel Spawn!
     const makeDirSign = (text, sub, x, z, rotY) => {
       const g = new THREE.Group();
       g.position.set(x, 0, z);
@@ -339,15 +406,17 @@ export class GrandPrixBuilder {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.8, 8), this.pbr.brass());
       pole.position.y = 1.4;
       const board = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 0.9, 0.14),
-        this.pbr.signTexture(text, { bg: '#182436', fg: '#f8eed4', sub, border: '#e5b84b', width: 512, height: 140 })
+        new THREE.BoxGeometry(3.8, 1.0, 0.14),
+        this.pbr.signTexture(text, { bg: '#182436', fg: '#f8eed4', sub, border: '#f5c342', width: 512, height: 140 })
       );
-      board.position.y = 2.6;
+      board.position.y = 2.65;
       g.add(pole, board);
       this.group.add(g);
     };
-    makeDirSign('GRAND PRIX CIRCUIT', 'SOUTH TRACK ENTRY →', 1.6, 77.6, Math.PI);
-    makeDirSign('GRAND PRIX CIRCUIT', '← WEST PADDOCK RAMP', -71.5, 25.5, Math.PI / 2);
+    makeDirSign('GRAND PRIX CIRCUIT →', 'DRIVE WEST THROUGH WINDMILL GATE', -3.6, 36.2, Math.PI);
+    makeDirSign('GRAND PRIX GATE ↓', 'STRAIGHT PAST CAROUSEL', -24.2, 36.8, Math.PI);
+    makeDirSign('GRAND PRIX GATE →', 'DRIVE STRAIGHT TO START/FINISH', 4.6, 75.8, Math.PI);
+    makeDirSign('GRAND PRIX AHEAD ↑', 'DRIVE STRAIGHT THROUGH GATE', -41.5, 25.0, Math.PI / 2);
   }
 
   _buildInstancedSafety() {
@@ -390,7 +459,7 @@ export class GrandPrixBuilder {
           const gz = s.z + s.rz * offset;
           // Leave clean opening at connectors and pit lane entry
           if (side === -1 && this._isInConnectorGap(gx, gz)) continue;
-          if (side === -1 && gx >= -28 && gx <= 28 && gz >= 78) continue; // Pit lane open wall
+          if (side === -1 && gx >= 2 && gx <= 58 && gz >= 78) continue; // Pit lane open wall east of South Entry
           this._dummy.position.set(gx, 0.62, gz);
           this._dummy.rotation.set(0, yaw, 0);
           this._dummy.scale.set(1, 1, 1);
@@ -500,19 +569,19 @@ export class GrandPrixBuilder {
     }
     this.group.add(gantry);
 
-    // 2. Pit Lane & 3 Open Racing Team Garages (north inner side of Start/Finish, x: -25..+25, z: 82..88.5)
+    // 2. Pit Lane & 3 Open Racing Team Garages (shifted east of South Connector: x: 4..58, z: 82..88.5)
     const pitApron = new THREE.Mesh(
       new THREE.BoxGeometry(52, 0.04, 6.8),
       new THREE.MeshStandardMaterial({ color: 0x434852, roughness: 0.85 })
     );
-    pitApron.position.set(0, -0.004, 85.4);
+    pitApron.position.set(28, -0.004, 85.4);
     pitApron.receiveShadow = true;
     this.group.add(pitApron);
 
     const bayColors = ['#a8222e', '#d9a120', '#1d5da8'];
     const bayNames = ['ROSSO SCUDERIA', 'GIALLO CORSA', 'AZURE RACING'];
     bayColors.forEach((col, i) => {
-      const bx = -16 + i * 16;
+      const bx = 11 + i * 14.5;
       const g = new THREE.Group();
       g.position.set(bx, 0, 83.2);
       // Floor pad
@@ -624,9 +693,9 @@ export class GrandPrixBuilder {
     gs.add(specs);
     this.group.add(gs);
 
-    // 2. Victory Podium overlooking Pit Exit (x: 34, z: 86.2)
+    // 2. Victory Podium overlooking Pit Exit (x: 52.5, z: 86.2)
     const pod = new THREE.Group();
-    pod.position.set(33.5, 0, 86.2);
+    pod.position.set(52.5, 0, 86.2);
     const deck = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.35, 4.6), stone);
     deck.position.y = 0.175;
     pod.add(deck);
@@ -801,7 +870,7 @@ export class GrandPrixBuilder {
       this._tmpColor.setHex(cols[i % cols.length]);
       im.setColorAt(i, this._tmpColor);
       this.confettiData.push({
-        x: 28 + Math.random() * 11,
+        x: 47 + Math.random() * 11,
         y: 3 + Math.random() * 9,
         z: 82 + Math.random() * 9,
         vy: 1.5 + Math.random() * 2.0,
@@ -840,7 +909,7 @@ export class GrandPrixBuilder {
 
   isOnTrackArea(x, z) {
     if (x >= -10 && x <= 2 && z >= 76 && z <= 96) return true;
-    if (x >= -100 && x <= -72 && z >= 26 && z <= 36) return true;
+    if (x >= -103 && x <= -72 && z >= 25 && z <= 37) return true;
     return this.getNearestTrackSample(x, z).dist <= TRACK_HALF_WIDTH + 4.5;
   }
 
