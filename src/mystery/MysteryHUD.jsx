@@ -46,6 +46,7 @@ const ZONE_FLOOR_LABEL = {
   gelato_shop: 'East Sector · Shop',
   vineyard_park: 'Northeast · Park',
   grand_square: 'South Sector · Festival',
+  grand_prix: 'Outer Perimeter · Racing',
 };
 
 const QUESTIONS_LIST = [
@@ -680,14 +681,49 @@ const QUICK_JUMP_SECTORS = [
   { id: 'gelato_shop', label: 'Harbor Gelato' },
   { id: 'vineyard_park', label: 'Rose Park' },
   { id: 'grand_square', label: 'Carousel Square' },
+  { id: 'grand_prix', label: 'Grand Prix Circuit' },
 ];
 
-function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], onJump, onClose }) {
+function formatLapMs(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return '--:--.--';
+  const totalCs = Math.floor(ms / 10);
+  const cs = totalCs % 100;
+  const totalSec = Math.floor(totalCs / 100);
+  const sec = totalSec % 60;
+  const min = Math.floor(totalSec / 60);
+  return `${min}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function getLapMedal(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  if (ms <= 42000) return { label: 'GOLD', color: 'text-[#8c6112] bg-[#f8e7b6] border-[#b8893a]' };
+  if (ms <= 52000) return { label: 'SILVER', color: 'text-[#434a54] bg-[#e9edf2] border-[#8b949e]' };
+  if (ms <= 66000) return { label: 'BRONZE', color: 'text-[#7c4120] bg-[#f2dfd2] border-[#a5633d]' };
+  return null;
+}
+
+function VillageMapModal({
+  zone,
+  playerPos,
+  collectedStamps,
+  vehiclesList = [],
+  racing = null,
+  onJump,
+  onRaceNow,
+  onClose,
+}) {
   const stampSet = new Set(collectedStamps);
   const px = Number.isFinite(playerPos?.x) ? playerPos.x : 0;
   const pz = Number.isFinite(playerPos?.z) ? playerPos.z : 33.5;
   const yaw = Number.isFinite(playerPos?.yaw) ? playerPos.yaw : Math.PI;
   const arrowDeg = (-yaw * 180) / Math.PI;
+  const gpPointsStr =
+    Array.isArray(racing?.gpLoopPoints) && racing.gpLoopPoints.length > 2
+      ? racing.gpLoopPoints.map(([gx, gz]) => `${gx.toFixed(1)},${gz.toFixed(1)}`).join(' ')
+      : '';
+  const gpStars = Array.isArray(racing?.gpStars) ? racing.gpStars : [];
+  const starsGot = racing?.starsCollected ?? 0;
+  const starsTotal = racing?.starsTotal ?? 8;
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#1e242b]/45 p-4">
@@ -695,9 +731,9 @@ function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], 
         <div className="flex items-start justify-between border-b border-[#b8893a]/35 px-6 py-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#a8323e]">
-              Illustrated Town Map · {collectedStamps.length}/{GOLDEN_STAMPS.length} Stamps
+              Illustrated Town Map · {collectedStamps.length}/{GOLDEN_STAMPS.length} Stamps · {starsGot}/{starsTotal} Stars
             </p>
-            <h2 className="mt-0.5 font-display text-2xl font-bold">Marigold Village & Sectors</h2>
+            <h2 className="mt-0.5 font-display text-2xl font-bold">Marigold Village & Grand Prix Circuit</h2>
           </div>
           <button
             type="button"
@@ -711,15 +747,59 @@ function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], 
 
         <div className="jeetu-scroll overflow-y-auto p-5 sm:p-6">
           <div className="relative overflow-hidden border border-[#b8893a]/60 bg-[#f4ead4]">
-            <svg viewBox="-78 -46 160 130" className="block h-auto w-full select-none">
+            <svg viewBox="-122 -72 246 196" className="block h-auto w-full select-none">
               <defs>
                 <pattern id="mapGrid" width="12" height="12" patternUnits="userSpaceOnUse">
                   <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#b8893a" strokeWidth="0.18" opacity="0.35" />
                 </pattern>
               </defs>
 
-              <rect x="-78" y="-46" width="160" height="130" fill="#efe3c8" />
-              <rect x="-78" y="-46" width="160" height="130" fill="url(#mapGrid)" />
+              <rect x="-122" y="-72" width="246" height="196" fill="#efe3c8" />
+              <rect x="-122" y="-72" width="246" height="196" fill="url(#mapGrid)" />
+
+              {/* Outer Monaco-Style Grand Prix Circuit */}
+              {gpPointsStr && (
+                <g onClick={() => onJump('grand_prix')} style={{ cursor: 'pointer' }}>
+                  {/* Paved village-to-circuit access ramps */}
+                  <rect x="-8" y="76" width="8" height="20" fill="#5e6167" stroke="#c8c2b4" strokeWidth="0.4" />
+                  <rect x="-100" y="27" width="28" height="8" fill="#5e6167" stroke="#c8c2b4" strokeWidth="0.4" />
+                  {/* Circuit asphalt outer curb + surface + center line */}
+                  <polygon
+                    points={gpPointsStr}
+                    fill="none"
+                    stroke="#a8323e"
+                    strokeWidth="11.2"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points={gpPointsStr}
+                    fill="none"
+                    stroke="#34383f"
+                    strokeWidth="8.2"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points={gpPointsStr}
+                    fill="none"
+                    stroke="#faf6ee"
+                    strokeWidth="0.55"
+                    strokeDasharray="3.2 3.2"
+                    strokeLinejoin="round"
+                    opacity="0.82"
+                  />
+                  {/* Start/Finish gantry tick at (0, 96) */}
+                  <rect x="-1.2" y="90.8" width="2.4" height="10.4" fill="#faf6ee" stroke="#1e242b" strokeWidth="0.4" />
+                  <line x1="0" y1="91" x2="0" y2="101" stroke="#a8323e" strokeWidth="0.9" strokeDasharray="1.3 1.3" />
+                  {/* Grandstand silhouette */}
+                  <rect x="-18" y="106" width="36" height="7" rx="1" fill="#8f2934" stroke="#faf6ee" strokeWidth="0.5" />
+                  <text x="0" y="110.5" textAnchor="middle" fontSize="2.7" fontWeight="700" fill="#faf6ee" letterSpacing="0.4">
+                    GRANDSTAND
+                  </text>
+                  <text x="0" y="119" textAnchor="middle" fontSize="3.4" fontWeight="700" letterSpacing="0.5" fill="#6b252d">
+                    MARIGOLD GRAND PRIX CIRCUIT
+                  </text>
+                </g>
+              )}
 
               {/* Outer cobble plazas & roads */}
               <rect x="-74" y="12" width="37" height="40" fill="#e1d3b4" stroke="#b8893a" strokeWidth="0.35" opacity="0.85" />
@@ -807,8 +887,32 @@ function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], 
                 );
               })}
 
+              {/* Grand Prix Trophy Star Markers */}
+              {gpStars.map((st) => (
+                <g
+                  key={st.id}
+                  transform={`translate(${st.x}, ${st.z})`}
+                  onClick={() => onJump('grand_prix')}
+                  style={{ cursor: 'pointer' }}
+                >
+                  {st.collected ? (
+                    <>
+                      <circle r="3.4" fill="#2d6a4f" stroke="#faf6ee" strokeWidth="0.7" />
+                      <path d="M -1.4 0 L -0.4 1.1 L 1.6 -1.2" fill="none" stroke="#faf6ee" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" />
+                    </>
+                  ) : (
+                    <polygon
+                      points="0,-4.4 1.25,-1.45 4.4,-1.25 1.95,0.85 2.75,3.95 0,2.2 -2.75,3.95 -1.95,0.85 -4.4,-1.25 -1.25,-1.45"
+                      fill="#f5be38"
+                      stroke="#1e242b"
+                      strokeWidth="0.55"
+                    />
+                  )}
+                </g>
+              ))}
+
               {/* Compass Rose */}
-              <g transform="translate(-69, -35)">
+              <g transform="translate(-108, -56)">
                 <circle r="6.2" fill="#faf6ee" stroke="#b8893a" strokeWidth="0.55" opacity="0.92" />
                 <polygon points="0,-4.4 1.4,0 0,4.4 -1.4,0" fill="#a8323e" />
                 <polygon points="-4.4,0 0,-1.2 4.4,0 0,1.2" fill="#b8893a" />
@@ -921,19 +1025,33 @@ function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], 
                   );
                 })}
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-[#5d646b]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-full border border-[#1e242b] bg-[#a8323e]" />
-                  Jeetu (You)
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#2d6a4f]" />
-                  Stamped
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#a8323e]" />
-                  Unvisited Stamp
-                </span>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#5d646b]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full border border-[#1e242b] bg-[#a8323e]" />
+                    Jeetu
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#2d6a4f]" />
+                    Collected
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-2.5 w-2.5 rotate-45 border border-[#1e242b] bg-[#f5be38]" />
+                    Trophy Star
+                  </span>
+                </div>
+                {onRaceNow && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRaceNow();
+                      onClose();
+                    }}
+                    className="cursor-pointer border border-[#a8323e] bg-[#a8323e] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8d2832]"
+                  >
+                    Race Supercars on Track
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -943,11 +1061,20 @@ function VillageMapModal({ zone, playerPos, collectedStamps, vehiclesList = [], 
   );
 }
 
-function WardrobeModal({ wardrobe, collectedStamps, onChange, onClose }) {
-  const tiaraUnlocked = collectedStamps.length >= GOLDEN_STAMPS.length;
+function WardrobeModal({
+  wardrobe,
+  collectedStamps,
+  racing = null,
+  onToggleLivery,
+  onChange,
+  onClose,
+}) {
+  const gpQuestDone = Boolean(racing?.questComplete);
+  const tiaraUnlocked = collectedStamps.length >= GOLDEN_STAMPS.length || gpQuestDone;
   const activePalette = wardrobe?.paletteId || 'berry';
   const activeHat = wardrobe?.hat || 'bow';
   const holdingGelato = Boolean(wardrobe?.holdingGelato);
+  const liveryOn = Boolean(racing?.trackLiveryOn);
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#1e242b]/45 p-4">
@@ -1030,13 +1157,51 @@ function WardrobeModal({ wardrobe, collectedStamps, onChange, onClose }) {
                     <p className="text-xs font-semibold text-[#1e242b]">{h.label}</p>
                     {h.id === 'tiara' && (
                       <p className="mt-0.5 text-[10px] text-[#5d646b]">
-                        {tiaraUnlocked ? 'Unlocked!' : `${collectedStamps.length}/4 stamps`}
+                        {tiaraUnlocked
+                          ? gpQuestDone
+                            ? 'Champion Crown Unlocked!'
+                            : 'Unlocked!'
+                          : `${collectedStamps.length}/4 stamps or GP Trophy`}
                       </p>
                     )}
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          <div className="border-t border-[#b8893a]/30 pt-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a8323e]">
+              Grand Prix Trophy & Track Livery
+            </p>
+            <button
+              type="button"
+              disabled={!gpQuestDone}
+              onClick={() => onToggleLivery?.(!liveryOn)}
+              className={`mt-2 flex w-full items-center justify-between border px-4 py-3 text-left transition ${
+                !gpQuestDone
+                  ? 'cursor-not-allowed border-[#1e242b]/15 bg-[#ece4d3] opacity-75'
+                  : liveryOn
+                  ? 'cursor-pointer border-[#b8893a] bg-[#f8eecf]'
+                  : 'cursor-pointer border-[#b8893a]/45 bg-[#fffdf9] hover:border-[#a8323e]'
+              }`}
+            >
+              <div>
+                <p className="text-xs font-semibold text-[#1e242b]">
+                  Gold-Stripe Champion Supercar Livery
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#5d646b]">
+                  {gpQuestDone
+                    ? 'Trophy earned! Dress all 3 supercars in champion track finishes.'
+                    : `${racing?.starsCollected ?? 0}/${racing?.starsTotal ?? 8} Trophy Stars · ${
+                        racing?.bestLapMs ? 'Lap Complete' : 'Complete 1 timed lap'
+                      }`}
+                </p>
+              </div>
+              <span className="shrink-0 text-xs font-bold uppercase tracking-wider text-[#a8323e]">
+                {!gpQuestDone ? 'Locked' : liveryOn ? 'Active' : 'Equip'}
+              </span>
+            </button>
           </div>
 
           <div className="border-t border-[#b8893a]/30 pt-4">
@@ -1421,6 +1586,7 @@ export function MysteryHUD({ snapshot, actions }) {
     carouselSpeed = 1,
     activeVehicle = null,
     vehiclesList = [],
+    racing = null,
     toast,
     muted,
     settings = {
@@ -1677,6 +1843,64 @@ export function MysteryHUD({ snapshot, actions }) {
             </header>
           )}
 
+          {/* ---------------- GRAND PRIX RACING STRIP ---------------- */}
+          {state === M_STATES.PLAYING && !showMap && !showWardrobe && !photoMode && racing?.onTrack && (() => {
+            const medal = getLapMedal(racing.bestLapMs);
+            return (
+              <div className="pointer-events-none flex justify-center px-4">
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border border-[#b8893a]/70 bg-[#faf6ee]/95 px-4 py-1.5 text-[#1e242b] shadow-md">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#a8323e]">
+                      Lap
+                    </span>
+                    <span className="font-mono text-sm font-bold tabular-nums">
+                      {racing.lapRunning ? formatLapMs(racing.currentLapMs) : 'READY'}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
+                      Best
+                    </span>
+                    <span className="font-mono text-xs font-semibold tabular-nums">
+                      {formatLapMs(racing.bestLapMs)}
+                    </span>
+                    {medal && (
+                      <span className={`border px-1.5 py-0.5 text-[9px] font-bold tracking-wider ${medal.color}`}>
+                        {medal.label}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
+                      Sectors
+                    </span>
+                    <span className="font-mono text-xs font-bold tabular-nums">
+                      {racing.lapRunning ? `${Math.min(3, racing.nextCheckpoint)}/3` : '0/3'}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8c6112]">
+                      Stars
+                    </span>
+                    <span className="font-mono text-xs font-bold text-[#8c6112] tabular-nums">
+                      {racing.starsCollected}/{racing.starsTotal}
+                    </span>
+                  </div>
+                  {racing.boosting && (
+                    <span className="border border-[#a8323e] bg-[#a8323e] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#faf6ee]">
+                      TURBO
+                    </span>
+                  )}
+                  {racing.questComplete && (
+                    <span className="border border-[#b8893a] bg-[#f8e7b6] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#6e4b0c]">
+                      GP Trophy
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* ---------------- TOAST NOTIFICATION ---------------- */}
           {toast && state === M_STATES.PLAYING && (
             <div className="pointer-events-none fixed left-1/2 top-24 z-30 w-[min(92vw,30rem)] -translate-x-1/2 animate-pop-in border border-[#a8323e]/50 bg-[#faf6ee]/97 px-4 py-2.5 text-center text-xs font-semibold text-[#1e242b] shadow-lg sm:top-6">
@@ -1748,10 +1972,12 @@ export function MysteryHUD({ snapshot, actions }) {
           playerPos={playerPos}
           collectedStamps={collectedStamps}
           vehiclesList={vehiclesList}
+          racing={racing}
           onJump={(zoneId) => {
             setShowMap(false);
             actions.jumpToRoom(zoneId);
           }}
+          onRaceNow={actions.spawnSupercarAtTrack}
           onClose={() => setShowMap(false)}
         />
       )}
@@ -1759,6 +1985,8 @@ export function MysteryHUD({ snapshot, actions }) {
         <WardrobeModal
           wardrobe={wardrobe}
           collectedStamps={collectedStamps}
+          racing={racing}
+          onToggleLivery={actions.setTrackLivery}
           onChange={actions.setWardrobe}
           onClose={() => setShowWardrobe(false)}
         />

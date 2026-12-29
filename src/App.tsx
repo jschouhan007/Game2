@@ -108,6 +108,8 @@ export function App() {
       exitVehicle: () => engineRef.current?.exitVehicle(),
       honkVehicle: () => engineRef.current?.honkVehicle(),
       toggleVehicleCamera: () => engineRef.current?.toggleVehicleCamera(),
+      setTrackLivery: (on: boolean) => engineRef.current?.setTrackLivery(on),
+      spawnSupercarAtTrack: () => engineRef.current?.spawnSupercarAtTrack(),
     }),
     []
   );

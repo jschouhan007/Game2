@@ -346,6 +346,19 @@ export const ZONES = {
     mood: 'daylight',
     shortDesc: 'Lively southern square anchored by a spinning birthday carousel, festival tents, and pennants.',
   },
+  grand_prix: {
+    id: 'grand_prix',
+    name: 'Marigold Grand Prix Circuit',
+    floor: 0,
+    surface: 'stone',
+    fogColor: 0xdcecf7,
+    fogDensity: 0,
+    bgColor: 0x8cc2eb,
+    rainLevel: 0,
+    spawn: { x: -12.0, y: 0, z: 96.0, yaw: Math.PI / 2 },
+    mood: 'daylight',
+    shortDesc: 'Sweeping Monaco-style perimeter racetrack looping outside the city with boost pads, Trophy Stars, and timed laps.',
+  },
 };
 
 export const CLUES = {

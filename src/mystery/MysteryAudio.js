@@ -488,6 +488,68 @@ export class MysteryAudio {
     });
   }
 
+  playBoost() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.35);
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(650, now);
+    flt.frequency.exponentialRampToValueAtTime(2200, now + 0.38);
+    const v = 0.08 * this._vols.master * this._vols.sfx;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(v, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.48);
+    osc.connect(flt).connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.52);
+  }
+
+  playStarCollect() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const notes = [587.33, 880, 1174.66];
+    const v = 0.075 * this._vols.master * this._vols.sfx;
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.065);
+      g.gain.setValueAtTime(0.0008, now + idx * 0.065);
+      g.gain.linearRampToValueAtTime(v, now + idx * 0.065 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + idx * 0.065 + 0.32);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + idx * 0.065);
+      osc.stop(now + idx * 0.065 + 0.35);
+    });
+  }
+
+  playLapFanfare() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const v = 0.085 * this._vols.master * this._vols.sfx;
+    notes.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + idx * 0.09);
+      g.gain.setValueAtTime(0.0008, now + idx * 0.09);
+      g.gain.linearRampToValueAtTime(v, now + idx * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + idx * 0.09 + 0.55);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + idx * 0.09);
+      osc.stop(now + idx * 0.09 + 0.6);
+    });
+  }
+
   playClick() { this.base.playClick(); }
   playDialogueBlip(p = 1.0) { this.base.playDialogueBlip(p); }
   playMoo() { this.base.playMoo(); }

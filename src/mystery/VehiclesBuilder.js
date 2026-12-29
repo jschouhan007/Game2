@@ -215,6 +215,22 @@ export class VehiclesBuilder {
     return this.vehicles;
   }
 
+  /** Toggle the unlocked Monaco Gold-Stripe Champion Track Livery across all supercars. */
+  setTrackLivery(on) {
+    for (const v of this.vehicles) {
+      if (v.spec.kind !== 'supercar' || !v.paintMat) continue;
+      if (on) {
+        v.paintMat.color.set(v.spec.id === 'supercar_red' ? '#d49a22' : v.spec.id === 'supercar_gold' ? '#8f1b2b' : '#f2ede2');
+        v.paintMat.metalness = 0.72;
+        v.paintMat.roughness = 0.14;
+      } else {
+        v.paintMat.color.set(v.spec.bodyColor);
+        v.paintMat.metalness = 0.52;
+        v.paintMat.roughness = 0.16;
+      }
+    }
+  }
+
   _paintMat(hex) {
     return new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(hex),
@@ -772,6 +788,7 @@ export class VehiclesBuilder {
       frontSteers,
       steeringWheel,
       tailMat,
+      paintMat: paint,
       kickstand: null,
       x: spec.x,
       z: spec.z,

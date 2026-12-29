@@ -82,6 +82,16 @@ export class MysteryEngine {
     this.photoFrames = this.photoFrames || [];
     this.collectedStamps = this.collectedStamps || [];
     this.wardrobe = this.wardrobe || { paletteId: 'berry', hat: 'bow', holdingGelato: false };
+    this.trackStars = this.trackStars || new Set();
+    this.bestLapMs = this.bestLapMs ?? null;
+    this.trackQuestComplete = Boolean(this.trackQuestComplete);
+    this.trackLiveryOn = Boolean(this.trackLiveryOn);
+    this.lapRunning = false;
+    this.lapStartMs = 0;
+    this.currentLapMs = 0;
+    this.nextCheckpoint = 0;
+    this.boostTimer = 0;
+    this._lastBoostPadId = '';
     this.pianoStep = 0;
     this.photoMode = false;
     this.activeBenchView = null;
@@ -158,7 +168,7 @@ export class MysteryEngine {
     this.scene.background = new THREE.Color(0x8cc2eb);
     this.scene.fog = null;
 
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.15, 280);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.15, 360);
     this.camera.position.set(10, 4.2, 42);
 
     // Studio environment reflection via RoomEnvironment on all devices
@@ -242,7 +252,9 @@ export class MysteryEngine {
 
     // First frame compiles only visible shaders immediately instead of blocking startup across all 4 sectors.
     this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+    this._gpLoopPoints = this.venue.grandPrix ? this.venue.grandPrix.getMapLoopPoints() : [];
     this._syncFavorProps();
+    this._syncRacingProps();
     if (this.flags.hasSilverKey) this.venue.setDoorOpen('door_prep', true, -1.4);
   }
 
@@ -386,6 +398,10 @@ export class MysteryEngine {
         photoFrames: this.photoFrames,
         collectedStamps: this.collectedStamps,
         wardrobe: this.wardrobe,
+        trackStars: [...this.trackStars],
+        bestLapMs: this.bestLapMs,
+        trackQuestComplete: this.trackQuestComplete,
+        trackLiveryOn: this.trackLiveryOn,
         settings: this.settings,
       }));
       this.hasSave = true;
@@ -427,6 +443,16 @@ export class MysteryEngine {
     this.photoFrames = [];
     this.collectedStamps = [];
     this.wardrobe = { paletteId: 'berry', hat: 'bow', holdingGelato: false };
+    this.trackStars = new Set();
+    this.bestLapMs = null;
+    this.trackQuestComplete = false;
+    this.trackLiveryOn = false;
+    this.lapRunning = false;
+    this.currentLapMs = 0;
+    this.nextCheckpoint = 0;
+    this.boostTimer = 0;
+    if (this.venue) this.venue.gpConfetti = false;
+    this._syncRacingProps();
     this.activeBenchView = null;
     this.carouselRide = false;
     this.photoMode = false;
@@ -472,6 +498,15 @@ export class MysteryEngine {
     this.photoFrames = Array.isArray(d.photoFrames) ? [...d.photoFrames] : [];
     this.collectedStamps = Array.isArray(d.collectedStamps) ? [...d.collectedStamps] : [];
     this.wardrobe = d.wardrobe ? { ...this.wardrobe, ...d.wardrobe } : this.wardrobe;
+    this.trackStars = new Set(Array.isArray(d.trackStars) ? d.trackStars : []);
+    this.bestLapMs = typeof d.bestLapMs === 'number' ? d.bestLapMs : null;
+    this.trackQuestComplete = Boolean(d.trackQuestComplete);
+    this.trackLiveryOn = Boolean(d.trackLiveryOn);
+    this.lapRunning = false;
+    this.currentLapMs = 0;
+    this.nextCheckpoint = 0;
+    this.boostTimer = 0;
+    if (this.venue) this.venue.gpConfetti = this.trackQuestComplete;
     this.activeBenchView = null;
     this.carouselRide = false;
     this.photoMode = false;
@@ -480,6 +515,7 @@ export class MysteryEngine {
     if (d.player) this.player = { ...d.player, speed: 0 };
     this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
     this._syncFavorProps();
+    this._syncRacingProps();
     if (this.flags.hasSilverKey) this.venue.setDoorOpen('door_prep', true, -1.4);
     this.state = M_STATES.PLAYING;
     this.audio.setZone(this.zoneId);
@@ -1216,6 +1252,37 @@ export class MysteryEngine {
     this._emit(true);
   }
 
+  _syncRacingProps() {
+    this.venue?.grandPrix?.syncStars(this.trackStars);
+    this.venue?.vehicleBuilder?.setTrackLivery(Boolean(this.trackQuestComplete && this.trackLiveryOn));
+  }
+
+  setTrackLivery(on) {
+    if (!this.trackQuestComplete) return;
+    this.audio.unlock();
+    this.audio.playClick();
+    this.trackLiveryOn = Boolean(on);
+    this._syncRacingProps();
+    this._persistSave();
+    this._emit(true);
+  }
+
+  spawnSupercarAtTrack() {
+    const car = this.venue?.vehicles?.find((v) => v.spec.kind === 'supercar');
+    if (!car) return;
+    car.x = -12.0;
+    car.z = 96.0;
+    car.yaw = Math.PI / 2;
+    car.speed = 0;
+    car.steer = 0;
+    car.group.position.set(car.x, 0, car.z);
+    car.group.rotation.y = car.yaw;
+    this.zoneId = 'grand_prix';
+    this.enterVehicle(car);
+    this._syncLightingForZone('grand_prix', true);
+    this._showToast('Ready on the Start/Finish grid! Collect 8 Trophy Stars & beat the clock.');
+  }
+
   cycleCarouselSpeed() {
     this.audio.unlock();
     this.audio.playClick();
@@ -1601,13 +1668,32 @@ export class MysteryEngine {
 
   _resolveVehicleCollisions(nx, nz, v) {
     const r = v.spec.radius;
-    let x = THREE.MathUtils.clamp(nx, -73.5, 74.5);
-    let z = THREE.MathUtils.clamp(nz, -18.5, 77.5);
+    let x = THREE.MathUtils.clamp(nx, -118.0, 122.0);
+    let z = THREE.MathUtils.clamp(nz, -66.0, 118.0);
     // Keep vehicles out of deep canal water outside the limestone arch bridge (x: 54..66, z: 26..34)
     const onBridge = z >= 25.4 && z <= 34.6;
     if (!onBridge && x > 54.0 - r && x < 66.0 + r && z > 11.0 && z < 52.5) {
       if (v.x <= 54.0 - r + 0.5) x = 54.0 - r;
       else if (v.x >= 66.0 + r - 0.5) x = 66.0 + r;
+    }
+    // Smooth outer guardrail sliding when driving along the Grand Prix perimeter circuit
+    const gp = this.venue?.grandPrix;
+    if (gp && (z > 82 || z < -40 || x < -80 || x > 82)) {
+      const { sample } = gp.getNearestTrackSample(x, z);
+      if (sample) {
+        const lat = (x - sample.x) * sample.rx + (z - sample.z) * sample.rz;
+        const maxOuter = 7.4 - r;
+        const maxInner = -7.4 + r;
+        const inGap = gp._isInConnectorGap(x, z);
+        const inPit = x >= -28 && x <= 28 && z >= 80 && z <= 91;
+        if (lat > maxOuter) {
+          x -= sample.rx * (lat - maxOuter);
+          z -= sample.rz * (lat - maxOuter);
+        } else if (lat < maxInner && !inGap && !inPit) {
+          x -= sample.rx * (lat - maxInner);
+          z -= sample.rz * (lat - maxInner);
+        }
+      }
     }
     for (const c of this.venue.colliders) {
       if (c.y0 > 2.2 || c.y1 < 0.25) continue;
@@ -1654,6 +1740,10 @@ export class MysteryEngine {
 
     v.steer = THREE.MathUtils.damp(v.steer, steerTarget, 10, dt);
 
+    // Speed boost surge multiplier from circuit boost pads
+    if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
+    const boostMult = this.boostTimer > 0 ? 1.45 : 1.0;
+
     // Longitudinal acceleration, braking, reverse, rolling resistance
     if (handbrake) {
       const drop = sp.brakeDecel * 1.15 * dt;
@@ -1661,16 +1751,18 @@ export class MysteryEngine {
       else v.speed -= Math.sign(v.speed) * drop;
     } else if (throttle > 0.05 && brake < 0.05) {
       if (v.speed < 0) v.speed += sp.brakeDecel * dt;
-      else v.speed += sp.accel * throttle * dt;
+      else v.speed += sp.accel * boostMult * throttle * dt;
     } else if (brake > 0.05 && throttle < 0.05) {
       if (v.speed > 0.4) v.speed -= sp.brakeDecel * brake * dt;
       else v.speed -= sp.accel * 0.52 * brake * dt;
+    } else if (this.boostTimer > 0) {
+      v.speed = THREE.MathUtils.damp(v.speed, sp.maxSpeed * boostMult * 0.9, 4, dt);
     } else {
       // Natural drag & coasting
       v.speed *= Math.exp(-1.9 * dt);
       if (Math.abs(v.speed) < 0.08) v.speed = 0;
     }
-    v.speed = THREE.MathUtils.clamp(v.speed, -sp.reverseSpeed, sp.maxSpeed);
+    v.speed = THREE.MathUtils.clamp(v.speed, -sp.reverseSpeed, sp.maxSpeed * boostMult);
 
     // Steering angular velocity scales smoothly with vehicle speed (tighter drift on handbrake)
     const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 4.2, 0, 1);
@@ -1679,11 +1771,12 @@ export class MysteryEngine {
     const yawRate = v.steer * sp.turnRate * speedFactor * dirSign * driftBoost;
     v.yaw += yawRate * dt;
 
+    const prevX = v.x;
     const nx = v.x + Math.sin(v.yaw) * v.speed * dt;
     const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
     const safe = this._resolveVehicleCollisions(nx, nz, v);
-    if (Math.hypot(safe.x - nx, safe.z - nz) > 0.04) {
-      v.speed *= 0.65;
+    if (Math.hypot(safe.x - nx, safe.z - nz) > 0.08) {
+      v.speed *= 0.86; // Smooth guardrail slide instead of hard bounce stop!
     }
     v.x = safe.x;
     v.z = safe.z;
@@ -1729,8 +1822,88 @@ export class MysteryEngine {
     this.player.yaw = v.yaw;
     this.player.speed = Math.abs(v.speed);
 
+    // Grand Prix Circuit gameplay: Boost Pads, 8 Trophy Stars, 3 Sector Checkpoints & Timed Laps
+    const gp = this.venue?.grandPrix;
+    if (gp) {
+      // Boost pads
+      let onPad = '';
+      for (const bp of gp.boostPads) {
+        const dx = v.x - bp.x;
+        const dz = v.z - bp.z;
+        if (dx * dx + dz * dz < 14.0) {
+          onPad = bp.id;
+          if (this._lastBoostPadId !== bp.id) {
+            this.boostTimer = 1.85;
+            v.speed = Math.max(v.speed, sp.maxSpeed * 1.25);
+            this.audio.playBoost();
+            this._showToast('TURBO BOOST!');
+          }
+          break;
+        }
+      }
+      this._lastBoostPadId = onPad;
+
+      // Collectible Trophy Stars
+      for (const st of gp.stars) {
+        if (st.collected) continue;
+        const dx = v.x - st.x;
+        const dz = v.z - st.z;
+        if (dx * dx + dz * dz < 11.5) {
+          st.collected = true;
+          st.group.visible = false;
+          this.trackStars.add(st.id);
+          this.audio.playStarCollect();
+          this._showToast(`Trophy Star collected! (${this.trackStars.size}/8)`);
+          this._checkGrandPrixUnlock();
+          this._persistSave();
+          this._emit(true);
+        }
+      }
+
+      // Checkpoints & Timed Lap crossing
+      if (this.lapRunning) {
+        this.currentLapMs = performance.now() - this.lapStartMs;
+        const cp = gp.checkpoints[this.nextCheckpoint];
+        if (cp) {
+          const dx = v.x - cp.x;
+          const dz = v.z - cp.z;
+          if (dx * dx + dz * dz < 72.0) {
+            this.nextCheckpoint += 1;
+            this._showToast(`Sector ${this.nextCheckpoint}/3 cleared!`);
+          }
+        }
+      }
+      // Detect Start/Finish gantry crossing at x = 0, z in [88..104] heading +X
+      if (prevX < 0 && v.x >= 0 && v.z >= 88 && v.z <= 104 && v.speed > 1.0) {
+        if (!this.lapRunning) {
+          this.lapRunning = true;
+          this.lapStartMs = performance.now();
+          this.currentLapMs = 0;
+          this.nextCheckpoint = 0;
+          this._showToast('Timed Lap Started! Hit all 3 Sector Gates.');
+          this._emit(true);
+        } else if (this.nextCheckpoint >= 3) {
+          const finished = performance.now() - this.lapStartMs;
+          const prevBest = this.bestLapMs;
+          if (prevBest === null || finished < prevBest) {
+            this.bestLapMs = Math.round(finished);
+          }
+          this.lapStartMs = performance.now();
+          this.currentLapMs = 0;
+          this.nextCheckpoint = 0;
+          this.audio.playLapFanfare();
+          const sec = (finished / 1000).toFixed(2);
+          const medal = finished <= 42000 ? 'GOLD' : finished <= 52000 ? 'SILVER' : finished <= 66000 ? 'BRONZE' : 'FINISHED';
+          this._showToast(`Lap Complete: ${sec}s (${medal})!`);
+          this._checkGrandPrixUnlock();
+          this._persistSave();
+          this._emit(true);
+        }
+      }
+    }
+
     // Audio engine pitch & filter response
-    this.audio.updateEngine(Math.abs(v.speed) / sp.maxSpeed, throttle > 0.1);
+    this.audio.updateEngine(Math.abs(v.speed) / sp.maxSpeed, throttle > 0.1 || this.boostTimer > 0);
 
     // Zone updates while cruising town
     const nextZone = this.venue.getZoneAt(this.player.x, 0.2, this.player.z);
@@ -1740,6 +1913,20 @@ export class MysteryEngine {
       this._syncLightingForZone(nextZone, false);
     }
     this.nearby = null;
+  }
+
+  _checkGrandPrixUnlock() {
+    if (this.trackQuestComplete) return;
+    if (this.trackStars.size >= 8 && this.bestLapMs !== null) {
+      this.trackQuestComplete = true;
+      this.trackLiveryOn = true;
+      this.wardrobe = { ...this.wardrobe, hat: 'tiara' };
+      this._applyWardrobe();
+      if (this.venue) this.venue.gpConfetti = true;
+      this._syncRacingProps();
+      this.audio.playLapFanfare();
+      this._showToast('GRAND PRIX CHAMPION! Trophy, Gold Track Livery & Crown Unlocked!');
+    }
   }
 
   _updateMovement(dt) {
@@ -1953,8 +2140,9 @@ export class MysteryEngine {
         const sx = _camLook.x + _rayDir.x * f;
         const sy = _camLook.y + _rayDir.y * f;
         const sz = _camLook.z + _rayDir.z * f;
-        const blocked = this.venue.colliders.some(
-          (c) => c.blockCam && sx >= c.x0 && sx <= c.x1 && sz >= c.z0 && sz <= c.z1 && sy >= c.y0 && sy <= c.y1
+        const camCols = this.venue.camColliders || this.venue.colliders;
+        const blocked = camCols.some(
+          (c) => sx >= c.x0 && sx <= c.x1 && sz >= c.z0 && sz <= c.z1 && sy >= c.y0 && sy <= c.y1
         );
         if (blocked) {
           const safeF = Math.max(0.28, (i - 1) / steps);
@@ -2133,6 +2321,25 @@ export class MysteryEngine {
         yaw: v.yaw,
         bodyColor: v.spec.bodyColor,
       })),
+      racing: {
+        onTrack: this.zoneId === 'grand_prix' || this.lapRunning,
+        lapRunning: this.lapRunning,
+        currentLapMs: Math.round(this.currentLapMs),
+        bestLapMs: this.bestLapMs,
+        nextCheckpoint: this.nextCheckpoint,
+        starsCollected: this.trackStars.size,
+        starsTotal: 8,
+        boosting: this.boostTimer > 0,
+        questComplete: this.trackQuestComplete,
+        trackLiveryOn: this.trackLiveryOn,
+        gpLoopPoints: this._gpLoopPoints || [],
+        gpStars: (this.venue?.grandPrix?.stars || []).map((s) => ({
+          id: s.id,
+          x: s.x,
+          z: s.z,
+          collected: s.collected,
+        })),
+      },
       toast: this.toast,
       muted: this.muted,
       settings: { ...this.settings },

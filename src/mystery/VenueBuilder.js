@@ -4,6 +4,7 @@ import { EuropeanLaneBuilder } from './EuropeanLaneBuilder.js';
 import { TownSectorsBuilder } from './TownSectorsBuilder.js';
 import { TownLifeBuilder } from './TownLifeBuilder.js';
 import { VehiclesBuilder } from './VehiclesBuilder.js';
+import { GrandPrixBuilder } from './GrandPrixBuilder.js';
 
 /**
  * Compact, continuous, multi-elevation 3D hotel estate for
@@ -221,6 +222,9 @@ export class VenueBuilder {
     this.life.build();
     this.vehicleBuilder = new VehiclesBuilder(this);
     this.vehicles = this.vehicleBuilder.build();
+    this.grandPrix = new GrandPrixBuilder(this);
+    this.grandPrix.build();
+    this.gpConfetti = false;
     this._buildHotelFacadeAndShell();
     this._buildLobby();
     this._buildKitchen();
@@ -234,7 +238,49 @@ export class VenueBuilder {
     this._buildCitySkyline();
     this._buildConfetti();
     this._buildCluePropsAndMarkers();
+    this._optimizeStaticScene();
     return this.root;
+  }
+
+  /** Aggressive zero-lag pass: pre-filter camera blockers, drop tiny sub-45cm shadows, freeze static track transforms. */
+  _optimizeStaticScene() {
+    this.camColliders = this.colliders.filter((c) => c.blockCam);
+    // Freeze static non-animated geometry inside the Grand Prix circuit (stars/confetti remain dynamic)
+    const starGroups = new Set((this.grandPrix?.stars || []).map((s) => s.group));
+    const confettiObj = this.grandPrix?.confetti;
+    const freezeRec = (obj) => {
+      if (obj === confettiObj || starGroups.has(obj)) return;
+      obj.updateMatrix();
+      obj.matrixAutoUpdate = false;
+      for (let i = 0; i < obj.children.length; i++) {
+        freezeRec(obj.children[i]);
+      }
+    };
+    if (this.grandPrix?.group) {
+      freezeRec(this.grandPrix.group);
+    }
+    // Skip dynamic sub-trees when pruning tiny decorative shadows
+    const dynamicRoots = new Set();
+    if (this.vehicles) this.vehicles.forEach((v) => dynamicRoots.add(v.group));
+    this.doors.forEach((d) => dynamicRoots.add(d.hinge));
+    if (this.grandPrix?.stars) this.grandPrix.stars.forEach((s) => dynamicRoots.add(s.group));
+    const isDynamic = (obj) => {
+      let p = obj;
+      while (p) {
+        if (dynamicRoots.has(p)) return true;
+        p = p.parent;
+      }
+      return false;
+    };
+    this.root.traverse((obj) => {
+      if (obj.isMesh && !obj.isInstancedMesh && obj.castShadow && obj.geometry && !isDynamic(obj)) {
+        if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+        const bs = obj.geometry.boundingSphere;
+        if (bs && bs.radius < 0.45) {
+          obj.castShadow = false;
+        }
+      }
+    });
   }
 
   _buildSkyDome() {
@@ -254,7 +300,7 @@ export class VenueBuilder {
     tex.colorSpace = THREE.SRGBColorSpace;
     this.pbr.textures.push(tex);
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(190, 24, 16),
+      new THREE.SphereGeometry(250, 24, 16),
       new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false })
     );
     sky.position.set(0, 4, 0);
@@ -264,8 +310,8 @@ export class VenueBuilder {
   _buildStreet() {
     // Rich warm sandstone-olive ground apron extending smoothly toward the horizon beneath the expanded town
     const farGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(340, 340),
-      this.pbr.footpathFlagstone([44, 44], '#8c7660')
+      new THREE.PlaneGeometry(460, 460),
+      this.pbr.footpathFlagstone([58, 58], '#8c7660')
     );
     farGround.rotation.x = -Math.PI / 2;
     farGround.position.set(0, -0.22, 18);
@@ -1300,10 +1346,10 @@ export class VenueBuilder {
     const ringCount = 22;
     for (let i = 0; i < ringCount; i++) {
       const a = (i / ringCount) * Math.PI * 2;
-      const dist = 108 + (i % 3) * 18;
+      const dist = 162 + (i % 3) * 20;
       const tx = Math.cos(a) * dist;
-      const tz = Math.sin(a) * dist + 14;
-      if (Math.abs(tx) < 42 && tz > 40 && tz < 115) continue;
+      const tz = Math.sin(a) * dist + 20;
+      if (Math.abs(tx) < 62 && tz > 70 && tz < 145) continue;
       const th = 22 + (i % 5) * 10;
       const tw = 11 + (i % 3) * 5;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw), towerMat);
@@ -1381,6 +1427,10 @@ export class VenueBuilder {
   getZoneAt(x, y, z) {
     if (y >= 8.2) return 'rooftop';
     if (y >= 3.5) return 'prep_room';
+    // Marigold Grand Prix outer perimeter circuit (outside city core)
+    if (this.grandPrix && (z >= 82 || z <= -40 || x <= -80 || x >= 82) && this.grandPrix.isOnTrackArea(x, z)) {
+      return 'grand_prix';
+    }
     // Explorable new shop interiors inside West Artisan Quarter & East Canal District
     if (x >= -54 && x <= -43 && z >= 42 && z <= 51) return 'toy_shop';
     if (x >= -68 && x <= -57 && z >= 42 && z <= 51) return 'music_shop';
@@ -1473,6 +1523,9 @@ export class VenueBuilder {
     }
     if (this.life) {
       this.life.update(dt, t);
+    }
+    if (this.grandPrix) {
+      this.grandPrix.update(dt, t, Boolean(this.gpConfetti));
     }
     // Candle flames flicker
     this.animated.candleFlames.forEach((f, idx) => {
