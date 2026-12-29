@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MysteryEngine } from './mystery/MysteryEngine.js';
+import type { MysteryEngine } from './mystery/MysteryEngine.js';
 import { MysteryHUD } from './mystery/MysteryHUD.jsx';
 import { M_STATES } from './mystery/storyData.js';
 
@@ -8,6 +8,7 @@ export function App() {
   const engineRef = useRef<MysteryEngine | null>(null);
   const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [bootStage, setBootStage] = useState('Loading 3D engine…');
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,12 +25,24 @@ export function App() {
 
     let cancelled = false;
     let engine: MysteryEngine | null = null;
+    let raf1 = 0;
     let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
+
+    // Start downloading the 3D engine chunk immediately in parallel with first paint
+    const engineModulePromise = import('./mystery/MysteryEngine.js');
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(async () => {
         if (cancelled) return;
         try {
-          engine = new MysteryEngine(canvas, (nextState: Record<string, unknown>) => {
+          const { MysteryEngine: EngineClass } = await engineModulePromise;
+          if (cancelled) return;
+          setBootStage('Building Marigold Village…');
+          await new Promise<void>((resolve) => {
+            raf2 = requestAnimationFrame(() => resolve());
+          });
+          if (cancelled) return;
+          engine = new EngineClass(canvas, (nextState: Record<string, unknown>) => {
             if (!cancelled) setSnapshot(nextState);
           });
           engineRef.current = engine;
@@ -119,7 +132,7 @@ export function App() {
             </h1>
             <div className="mx-auto my-4 h-px w-20 bg-[#b8893a]/45" />
             <p className="text-sm font-medium text-[#1e242b]">
-              Preparing Marigold Village…
+              {bootStage}
             </p>
             <p className="mt-1.5 text-xs text-[#5d646b]">
               Opening cobblestone lanes, sunlit shops, and V12 supercars

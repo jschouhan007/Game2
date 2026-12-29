@@ -24,7 +24,7 @@ function makeCanvas(w, h) {
 
 export class PBRMaterialLibrary {
   constructor(renderer) {
-    this.maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+    this.maxAniso = renderer ? Math.min(4, renderer.capabilities.getMaxAnisotropy()) : 4;
     this.textures = [];
     this.materials = new Map();
     this.baseMaterials = new Map();
@@ -102,25 +102,21 @@ export class PBRMaterialLibrary {
     const out = ctx.createImageData(w, h);
     const d = out.data;
 
-    const sample = (x, y) => {
-      const xx = ((x % w) + w) % w;
-      const yy = ((y % h) + h) % h;
-      return src[(yy * w + xx) * 4] / 255;
-    };
-
+    const inv255 = 1 / 255;
     for (let y = 0; y < h; y++) {
+      const ym = ((y === 0 ? h - 1 : y - 1) * w) << 2;
+      const y0 = (y * w) << 2;
+      const yp = ((y === h - 1 ? 0 : y + 1) * w) << 2;
       for (let x = 0; x < w; x++) {
-        const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
-        const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
-        let nx = -dx;
-        let ny = -dy;
-        let nz = 1.0;
-        const len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len; ny /= len; nz /= len;
-        const i = (y * w + x) * 4;
-        d[i] = Math.round((nx * 0.5 + 0.5) * 255);
-        d[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-        d[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+        const xm = (x === 0 ? w - 1 : x - 1) << 2;
+        const xp = (x === w - 1 ? 0 : x + 1) << 2;
+        const dx = (src[y0 + xp] - src[y0 + xm]) * inv255 * strength;
+        const dy = (src[yp + (x << 2)] - src[ym + (x << 2)]) * inv255 * strength;
+        const invLen = 1 / (Math.sqrt(dx * dx + dy * dy + 1) || 1);
+        const i = y0 + (x << 2);
+        d[i] = ((-dx * invLen) * 0.5 + 0.5) * 255;
+        d[i + 1] = ((-dy * invLen) * 0.5 + 0.5) * 255;
+        d[i + 2] = (invLen * 0.5 + 0.5) * 255;
         d[i + 3] = 255;
       }
     }

@@ -48,6 +48,33 @@ export default defineConfig(() => {
         'three/examples/jsm/environments/RoomEnvironment.js',
       ],
     },
+    build: {
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/three')) return 'three-vendor';
+            if (
+              id.includes('node_modules/react') ||
+              id.includes('node_modules/react-dom') ||
+              id.includes('node_modules/lucide-react')
+            ) {
+              return 'react-vendor';
+            }
+            if (id.includes('/src/mystery/pbrTextures')) return 'game-textures';
+            if (
+              id.includes('/src/mystery/EuropeanLaneBuilder') ||
+              id.includes('/src/mystery/TownSectorsBuilder') ||
+              id.includes('/src/mystery/TownLifeBuilder') ||
+              id.includes('/src/mystery/VehiclesBuilder')
+            ) {
+              return 'game-world';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

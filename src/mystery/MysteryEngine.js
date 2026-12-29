@@ -146,7 +146,7 @@ export class MysteryEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    const targetPR = this.isSoftwareGl ? 1 : this.settings.quality === 'balanced' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const targetPR = this.isSoftwareGl ? 1 : this.settings.quality === 'balanced' ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(targetPR);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
@@ -174,7 +174,8 @@ export class MysteryEngine {
     this.sun = new THREE.DirectionalLight(0xfff4de, 1.88);
     this.sun.position.set(18, 30, 22);
     this.sun.castShadow = !this.isSoftwareGl;
-    const sm = this.settings.quality === 'balanced' ? 1024 : 2048;
+    const isCompactViewport = window.innerWidth < 900 || ('ontouchstart' in window);
+    const sm = this.settings.quality === 'balanced' || isCompactViewport ? 1024 : 2048;
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.camera.near = 2;
     this.sun.shadow.camera.far = 95;
@@ -234,13 +235,7 @@ export class MysteryEngine {
       return { ...f, rig, curX: f.startX, curZ: f.startZ };
     });
 
-    if (!this.isSoftwareGl) {
-      try {
-        this.renderer.compile(this.scene, this.camera);
-      } catch (err) {
-        console.warn('[MysteryEngine] Shader pre-compile skipped:', err);
-      }
-    }
+    // First frame compiles only visible shaders immediately instead of blocking startup across all 4 sectors.
     this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
     this._syncFavorProps();
     if (this.flags.hasSilverKey) this.venue.setDoorOpen('door_prep', true, -1.4);
