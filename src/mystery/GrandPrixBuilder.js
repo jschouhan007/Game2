@@ -57,6 +57,15 @@ export class GrandPrixBuilder {
     this.checkpoints = []; // { idx, u, x, z, tx, tz }
     this.confetti = null;
     this.confettiData = [];
+    this.gantryLights = [];
+    this.rivals = [];
+    this.ghostCar = null;
+    this._checkeredTex = null;
+    this._skidMesh = null;
+    this._skidCursor = 0;
+    this._smokeMesh = null;
+    this._smokeCursor = 0;
+    this._smokeData = [];
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
 
@@ -195,6 +204,7 @@ export class GrandPrixBuilder {
   }
 
   _makeCheckeredTex() {
+    if (this._checkeredTex) return this._checkeredTex;
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 128;
@@ -210,6 +220,7 @@ export class GrandPrixBuilder {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     this.pbr.textures.push(tex);
+    this._checkeredTex = tex;
     return tex;
   }
 
@@ -255,6 +266,8 @@ export class GrandPrixBuilder {
     this._buildTrophyStars();
     this._buildPerimeterCypress();
     this._buildPodiumConfetti();
+    this._buildRivalsAndGhost();
+    this._buildTrackFxPools();
 
     this.root.add(this.group);
     return this;
@@ -556,16 +569,19 @@ export class GrandPrixBuilder {
       gantry.add(face);
     }
 
-    // F1 5-Light Start Pod housing (daytime matte lenses, zero glow)
+    // F1 5-Light Start Pod housing (crisp daylight matte lenses driven by countdown)
     const pod = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.85, 5.2), dark);
     pod.position.set(-0.2, 6.05, 0);
     gantry.add(pod);
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.25, metalness: 0.2 });
+    this.gantryLights = [];
     for (let i = 0; i < 5; i++) {
-      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12), lensMat);
+      const lm = new THREE.MeshStandardMaterial({ color: 0x2b1214, roughness: 0.25, metalness: 0.15 });
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12), lm);
       l.rotation.z = Math.PI / 2;
       l.position.set(-0.52, 6.05, -1.8 + i * 0.9);
+      l.userData.dynamic = true;
       gantry.add(l);
+      this.gantryLights.push(lm);
     }
     this.group.add(gantry);
 
@@ -882,6 +898,164 @@ export class GrandPrixBuilder {
     this.group.add(im);
   }
 
+  _makeMiniRaceCar(bodyHex, stripeHex, ghost = false) {
+    const g = new THREE.Group();
+    g.userData.dynamic = true;
+    const mat = ghost
+      ? new THREE.MeshStandardMaterial({
+          color: 0xf6c945,
+          roughness: 0.28,
+          metalness: 0.35,
+          transparent: true,
+          opacity: 0.42,
+        })
+      : new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.24, metalness: 0.32 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: ghost ? 0xffffff : 0x1a2634,
+      roughness: 0.12,
+      metalness: 0.5,
+      transparent: ghost,
+      opacity: ghost ? 0.32 : 1.0,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({
+      color: ghost ? 0xd9a724 : 0x181b21,
+      roughness: 0.82,
+      transparent: ghost,
+      opacity: ghost ? 0.38 : 1.0,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.62, 4.35), mat);
+    body.position.y = 0.56;
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.34, 1.0), mat);
+    nose.position.set(0, 0.42, 2.25);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.52, 1.95), glassMat);
+    cabin.position.set(0, 0.98, -0.15);
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.64, 4.4),
+      new THREE.MeshStandardMaterial({
+        color: stripeHex,
+        roughness: 0.3,
+        transparent: ghost,
+        opacity: ghost ? 0.35 : 1.0,
+      })
+    );
+    stripe.position.y = 0.58;
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.08, 0.42), darkMat);
+    wing.position.set(0, 1.08, -2.02);
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.28, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    for (const [wx, wz] of [[-0.96, 1.32], [0.96, 1.32], [-0.98, -1.3], [0.98, -1.3]]) {
+      const w = new THREE.Mesh(wheelGeo, darkMat);
+      w.position.set(wx, 0.34, wz);
+      g.add(w);
+    }
+    g.add(body, nose, cabin, stripe, wing);
+    g.traverse((o) => {
+      o.userData.dynamic = true;
+      o.castShadow = false;
+    });
+    return g;
+  }
+
+  _buildRivalsAndGhost() {
+    const specs = [
+      { id: 'rival_emerald', name: 'Scuderia Emerald', color: '#1b8a5a', stripe: '#f5be38', u: 0.04, speed: 17.8, lane: -2.4 },
+      { id: 'rival_cobalt', name: 'Cobalt Corsa GT', color: '#2b4fa8', stripe: '#faf6ee', u: 0.14, speed: 16.4, lane: 2.3 },
+    ];
+    this.rivals = specs.map((sp) => {
+      const mesh = this._makeMiniRaceCar(sp.color, sp.stripe, false);
+      this.group.add(mesh);
+      return { ...sp, x: 0, z: 0, yaw: 0, mesh };
+    });
+
+    this.ghostCar = this._makeMiniRaceCar('#f6c945', '#ffffff', true);
+    this.ghostCar.visible = false;
+    this.group.add(this.ghostCar);
+  }
+
+  _buildTrackFxPools() {
+    // 1. Ring-buffered asphalt tire skid marks (1 draw call!)
+    const skidCount = 180;
+    const skidGeo = new THREE.PlaneGeometry(0.34, 0.95);
+    skidGeo.rotateX(-Math.PI / 2);
+    const skidMat = new THREE.MeshBasicMaterial({
+      color: 0x15171b,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this._skidMesh = new THREE.InstancedMesh(skidGeo, skidMat, skidCount);
+    this._skidMesh.userData.dynamic = true;
+    this._skidMesh.frustumCulled = false;
+    this._dummy.scale.setScalar(0);
+    this._dummy.updateMatrix();
+    for (let i = 0; i < skidCount; i++) this._skidMesh.setMatrixAt(i, this._dummy.matrix);
+    this._skidMesh.instanceMatrix.needsUpdate = true;
+    this.group.add(this._skidMesh);
+
+    // 2. Ring-buffered daylight tire drift smoke puffs (1 draw call!)
+    const smokeCount = 48;
+    const smokeGeo = new THREE.SphereGeometry(0.32, 7, 6);
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xf4f0e8,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    this._smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, smokeCount);
+    this._smokeMesh.userData.dynamic = true;
+    this._smokeMesh.frustumCulled = false;
+    this._smokeData = [];
+    for (let i = 0; i < smokeCount; i++) {
+      this._smokeMesh.setMatrixAt(i, this._dummy.matrix);
+      this._smokeData.push({ x: 0, y: -10, z: 0, vy: 0, life: 0, maxLife: 0.65 });
+    }
+    this._smokeMesh.instanceMatrix.needsUpdate = true;
+    this.group.add(this._smokeMesh);
+  }
+
+  setGantryCountdown(litCount = 0, green = false) {
+    if (!this.gantryLights.length) return;
+    this.gantryLights.forEach((mat, i) => {
+      if (green) mat.color.setHex(0x28b852);
+      else if (i < litCount) mat.color.setHex(0xe8242e);
+      else mat.color.setHex(0x2b1214);
+    });
+  }
+
+  addSkidMark(x, z, yaw) {
+    if (!this._skidMesh) return;
+    this._dummy.position.set(x, 0.028, z);
+    this._dummy.rotation.set(0, yaw, 0);
+    this._dummy.scale.set(1, 1, 1);
+    this._dummy.updateMatrix();
+    this._skidMesh.setMatrixAt(this._skidCursor, this._dummy.matrix);
+    this._skidCursor = (this._skidCursor + 1) % this._skidMesh.count;
+    this._skidMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  spawnDriftSmoke(x, z) {
+    if (!this._smokeMesh) return;
+    const p = this._smokeData[this._smokeCursor];
+    p.x = x + (Math.random() - 0.5) * 0.35;
+    p.y = 0.24;
+    p.z = z + (Math.random() - 0.5) * 0.35;
+    p.vy = 0.9 + Math.random() * 0.6;
+    p.maxLife = 0.55 + Math.random() * 0.25;
+    p.life = p.maxLife;
+    this._smokeCursor = (this._smokeCursor + 1) % this._smokeData.length;
+  }
+
+  updateGhostPose(pose) {
+    if (!this.ghostCar) return;
+    if (!pose) {
+      this.ghostCar.visible = false;
+      return;
+    }
+    this.ghostCar.visible = true;
+    this.ghostCar.position.set(pose.x, 0.02, pose.z);
+    this.ghostCar.rotation.y = pose.yaw;
+  }
+
   syncStars(collectedIds) {
     for (const s of this.stars) {
       const done = collectedIds.has(s.id);
@@ -922,6 +1096,54 @@ export class GrandPrixBuilder {
         s.starMesh.position.y = Math.sin(t * 2.8 + i) * 0.14;
       }
     }
+
+    // Live AI Rival Supercars cruising the perimeter spline
+    if (this.rivals.length && this.samples.length) {
+      const n = this.samples.length;
+      for (let i = 0; i < this.rivals.length; i++) {
+        const rv = this.rivals[i];
+        rv.u = (rv.u + (rv.speed * dt) / this.trackLength) % 1;
+        const fIdx = rv.u * n;
+        const i0 = Math.floor(fIdx) % n;
+        const i1 = (i0 + 1) % n;
+        const alpha = fIdx - Math.floor(fIdx);
+        const s0 = this.samples[i0];
+        const s1 = this.samples[i1];
+        const sx = s0.x + (s1.x - s0.x) * alpha;
+        const sz = s0.z + (s1.z - s0.z) * alpha;
+        const tx = s0.tx + (s1.tx - s0.tx) * alpha;
+        const tz = s0.tz + (s1.tz - s0.tz) * alpha;
+        const rx = s0.rx + (s1.rx - s0.rx) * alpha;
+        const rz = s0.rz + (s1.rz - s0.rz) * alpha;
+        rv.x = sx + rx * rv.lane;
+        rv.z = sz + rz * rv.lane;
+        rv.yaw = Math.atan2(tx, tz);
+        rv.mesh.position.set(rv.x, 0, rv.z);
+        rv.mesh.rotation.y = rv.yaw;
+      }
+    }
+
+    // Update daylight tire drift smoke puffs
+    if (this._smokeMesh) {
+      let dirty = false;
+      for (let i = 0; i < this._smokeData.length; i++) {
+        const p = this._smokeData[i];
+        if (p.life > 0) {
+          p.life -= dt;
+          p.y += p.vy * dt;
+          const k = Math.max(0, p.life / p.maxLife);
+          const sc = (1.35 - k * 0.75) * (k > 0.01 ? 1 : 0);
+          this._dummy.position.set(p.x, p.y, p.z);
+          this._dummy.rotation.set(0, 0, 0);
+          this._dummy.scale.setScalar(sc);
+          this._dummy.updateMatrix();
+          this._smokeMesh.setMatrixAt(i, this._dummy.matrix);
+          dirty = true;
+        }
+      }
+      if (dirty) this._smokeMesh.instanceMatrix.needsUpdate = true;
+    }
+
     if (this.confetti) {
       this.confetti.visible = confettiOn;
       if (confettiOn) {

@@ -110,6 +110,7 @@ export function App() {
       toggleVehicleCamera: () => engineRef.current?.toggleVehicleCamera(),
       setTrackLivery: (on: boolean) => engineRef.current?.setTrackLivery(on),
       spawnSupercarAtTrack: () => engineRef.current?.spawnSupercarAtTrack(),
+      resetVehicleOnTrack: () => engineRef.current?.resetVehicleOnTrack(),
     }),
     []
   );

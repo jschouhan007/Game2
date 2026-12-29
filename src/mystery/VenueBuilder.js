@@ -249,7 +249,7 @@ export class VenueBuilder {
     const starGroups = new Set((this.grandPrix?.stars || []).map((s) => s.group));
     const confettiObj = this.grandPrix?.confetti;
     const freezeRec = (obj) => {
-      if (obj === confettiObj || starGroups.has(obj)) return;
+      if (obj === confettiObj || starGroups.has(obj) || obj.userData?.dynamic) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
       for (let i = 0; i < obj.children.length; i++) {
@@ -1493,36 +1493,38 @@ export class VenueBuilder {
     }
   }
 
-  update(dt, t, rainLevel = 0, candlesLit = true, confettiActive = false) {
+  update(dt, t, rainLevel = 0, candlesLit = true, confettiActive = false, farFromVillage = false) {
     void rainLevel;
     // Animate swinging doors smoothly
-    this.doors.forEach((d) => {
-      d.curAngle = THREE.MathUtils.damp(d.curAngle, d.targetAngle, 5.5, dt);
-      d.hinge.rotation.y = d.curAngle;
-    });
-    // Living-world lobby clock hands
-    if (this.animated.clockMin && this.animated.clockHr) {
-      this.animated.clockMin.rotation.z = -t * 0.25;
-      this.animated.clockHr.rotation.z = -0.8 - t * 0.02;
-    }
-    // Spinning kitchen ceiling fan
-    if (this.animated.kitchenFan) {
-      this.animated.kitchenFan.rotation.y = t * 2.6;
-    }
-    // Gentle morning breeze on Bakery Alley awning
-    if (this.animated.alleyAwning) {
-      this.animated.alleyAwning.rotation.x = Math.sin(t * 1.6) * 0.025;
-    }
-    // Animated European town lane hanging signs, banners, clocktower, and village fountain
-    if (this.lane) {
-      this.lane.update(t);
-    }
-    // Animated expanded town sectors (windmill sails, canal boats, birthday carousel & festival bunting)
-    if (this.sectors) {
-      this.sectors.update(t);
-    }
-    if (this.life) {
-      this.life.update(dt, t);
+    if (!farFromVillage) {
+      this.doors.forEach((d) => {
+        d.curAngle = THREE.MathUtils.damp(d.curAngle, d.targetAngle, 5.5, dt);
+        d.hinge.rotation.y = d.curAngle;
+      });
+      // Living-world lobby clock hands
+      if (this.animated.clockMin && this.animated.clockHr) {
+        this.animated.clockMin.rotation.z = -t * 0.25;
+        this.animated.clockHr.rotation.z = -0.8 - t * 0.02;
+      }
+      // Spinning kitchen ceiling fan
+      if (this.animated.kitchenFan) {
+        this.animated.kitchenFan.rotation.y = t * 2.6;
+      }
+      // Gentle morning breeze on Bakery Alley awning
+      if (this.animated.alleyAwning) {
+        this.animated.alleyAwning.rotation.x = Math.sin(t * 1.6) * 0.025;
+      }
+      // Animated European town lane hanging signs, banners & clocktower
+      if (this.lane) {
+        this.lane.update(t);
+      }
+      // Animated expanded town sectors (windmill sails, canal boats, birthday carousel & festival bunting)
+      if (this.sectors) {
+        this.sectors.update(t);
+      }
+      if (this.life) {
+        this.life.update(dt, t);
+      }
     }
     if (this.grandPrix) {
       this.grandPrix.update(dt, t, Boolean(this.gpConfetti));

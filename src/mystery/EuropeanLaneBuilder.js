@@ -1016,52 +1016,6 @@ export class EuropeanLaneBuilder {
     this._addFramedArt(27.5, 2.45, 14.0, 1.8, 1.15, Math.PI / 2, 'harbor');
   }
 
-  _buildVillageFountain() {
-    // Octagonal carved limestone fountain in the east cobblestone plaza (x: 29.0, z: 30.0)
-    const g = new THREE.Group();
-    g.position.set(29.0, 0, 30.0);
-    const stone = this.pbr.dressedStone('#ded5c6', [2, 1]);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.75, 0.72, 8), stone);
-    rim.position.y = 0.36; rim.castShadow = true; rim.receiveShadow = true;
-    const waterMat = new THREE.MeshPhysicalMaterial({
-      color: 0x4b95b8, roughness: 0.1, metalness: 0.08, transparent: true, opacity: 0.82, clearcoat: 1.0,
-    });
-    const water = new THREE.Mesh(new THREE.CylinderGeometry(2.22, 2.22, 0.12, 8), waterMat);
-    water.position.y = 0.62;
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 1.9, 12), stone);
-    pillar.position.y = 0.95; pillar.castShadow = true;
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.35, 0.32, 12), stone);
-    basin.position.y = 1.65; basin.castShadow = true;
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), this.pbr.brass());
-    finial.position.y = 2.15;
-    const spoutMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbfe7f7, roughness: 0.12, transparent: true, opacity: 0.68,
-    });
-    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.65, 0.92, 10), spoutMat);
-    spout.position.y = 1.2;
-    g.add(rim, water, pillar, basin, finial, spout);
-    // Colorful radial flower bed ring hugging the octagonal stone fountain base!
-    const petalCols = [0xe8486c, 0xf5be38, 0x9b6ed1, 0x4d92d6, 0xfff5e4, 0xf27d4e];
-    const leafM = new THREE.MeshStandardMaterial({ color: 0x3b8042, roughness: 0.85 });
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const fx = Math.cos(a) * 2.86;
-      const fz = Math.sin(a) * 2.86;
-      const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), leafM);
-      leaf.position.set(fx, 0.14, fz);
-      const bloom = new THREE.Mesh(
-        new THREE.SphereGeometry(0.11, 8, 8),
-        new THREE.MeshStandardMaterial({ color: petalCols[i % petalCols.length], roughness: 0.65 })
-      );
-      bloom.position.set(fx, 0.28, fz);
-      g.add(leaf, bloom);
-    }
-    this.waterMesh = water;
-    this.waterSpout = spout;
-    this.root.add(g);
-    this._col(26.4, 31.6, 27.4, 32.6, 0, 2.4, true, 'village_fountain');
-  }
-
   _buildWestGatehouseAndFlanks() {
     // Charming stone-and-timber medieval Town Gatehouse Archway closing the west lane view (x: -36, z: 30)
     const stone = this.pbr.dressedStone('#d4cab8', [2, 2]);
@@ -1234,8 +1188,7 @@ export class EuropeanLaneBuilder {
       this._box(2.8, 0.03, 0.95, cwStone, 0, -0.004, 25.4 + i * 1.85);
     }
 
-    // 5. Village Stone Fountain, West Gatehouse Arch, and Backdrop Cottages
-    this._buildVillageFountain();
+    // 5. West Gatehouse Arch and Backdrop Cottages (center lane kept wide open for driving!)
     this._buildWestGatehouseAndFlanks();
 
     // 6. Close narrow gaps between adjacent south-side townhouses while leaving West, East, NE, and South Avenue gateways wide open
@@ -1259,10 +1212,5 @@ export class EuropeanLaneBuilder {
       min.rotation.z = -t * 0.25;
       hr.rotation.z = -0.8 - t * 0.02;
     });
-    // Subtle daylight ripple on Village Fountain spout
-    if (this.waterSpout) {
-      const s = 0.94 + Math.sin(t * 7.5) * 0.06;
-      this.waterSpout.scale.set(s, 0.96 + Math.cos(t * 6.0) * 0.05, s);
-    }
   }
 }

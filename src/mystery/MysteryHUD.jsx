@@ -1317,6 +1317,14 @@ function CarControllerOverlay({ vehicle, actions }) {
         </button>
         <button
           type="button"
+          onClick={actions.resetVehicleOnTrack}
+          className="cursor-pointer whitespace-nowrap shrink-0 border border-[#faf6ee]/25 bg-[#2a3038] px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#faf6ee] transition hover:border-[#f2c12e] hover:text-[#f2c12e]"
+          title="Reset car to nearest track center (R)"
+        >
+          Reset
+        </button>
+        <button
+          type="button"
           onClick={actions.exitVehicle}
           className="cursor-pointer whitespace-nowrap shrink-0 border border-[#c9343e] bg-[#a8323e] px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#faf6ee] transition hover:bg-[#8d2833]"
         >
@@ -1596,6 +1604,7 @@ export function MysteryHUD({ snapshot, actions }) {
       ambienceVol: 0.65,
       sfxVol: 0.78,
       mouseSens: 1.0,
+      steerSens: 1.0,
       reducedMotion: false,
       subtitleSize: 'md',
     },
@@ -1764,6 +1773,20 @@ export function MysteryHUD({ snapshot, actions }) {
               </div>
 
               <nav className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+                {!activeVehicle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMap(false);
+                      setShowWardrobe(false);
+                      actions.spawnSupercarAtTrack();
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#a8323e] bg-[#a8323e] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8c2832]"
+                    aria-label="Race Supercars on Track"
+                  >
+                    <span>Race</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1843,61 +1866,148 @@ export function MysteryHUD({ snapshot, actions }) {
             </header>
           )}
 
-          {/* ---------------- GRAND PRIX RACING STRIP ---------------- */}
-          {state === M_STATES.PLAYING && !showMap && !showWardrobe && !photoMode && racing?.onTrack && (() => {
-            const medal = getLapMedal(racing.bestLapMs);
+          {/* ---------------- GRAND PRIX RACING STRIP + 5-LIGHT START + CORNER MINIMAP ---------------- */}
+          {state === M_STATES.PLAYING && !showMap && !showWardrobe && !photoMode && (racing?.onTrack || activeVehicle) && (() => {
+            const medal = getLapMedal(racing?.bestLapMs);
+            const deltaMs = racing?.sectorDeltaMs;
+            const cd = racing?.countdown || 0;
+            const gpPts = Array.isArray(racing?.gpLoopPoints) && racing.gpLoopPoints.length > 2
+              ? racing.gpLoopPoints.map(([gx, gz]) => `${gx.toFixed(1)},${gz.toFixed(1)}`).join(' ')
+              : '';
+            const pDeg = (-(playerPos?.yaw ?? 0) * 180) / Math.PI;
             return (
-              <div className="pointer-events-none flex justify-center px-4">
-                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border border-[#b8893a]/70 bg-[#faf6ee]/95 px-4 py-1.5 text-[#1e242b] shadow-md">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#a8323e]">
-                      Lap
-                    </span>
-                    <span className="font-mono text-sm font-bold tabular-nums">
-                      {racing.lapRunning ? formatLapMs(racing.currentLapMs) : 'READY'}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
-                      Best
-                    </span>
-                    <span className="font-mono text-xs font-semibold tabular-nums">
-                      {formatLapMs(racing.bestLapMs)}
-                    </span>
-                    {medal && (
-                      <span className={`border px-1.5 py-0.5 text-[9px] font-bold tracking-wider ${medal.color}`}>
-                        {medal.label}
-                      </span>
+              <>
+                {racing?.onTrack && (
+                  <div className="pointer-events-none flex flex-col items-center gap-2 px-4">
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border border-[#b8893a]/70 bg-[#faf6ee]/95 px-4 py-1.5 text-[#1e242b] shadow-md">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#a8323e]">
+                          Lap
+                        </span>
+                        <span className="font-mono text-sm font-bold tabular-nums">
+                          {racing.lapRunning ? formatLapMs(racing.currentLapMs) : 'READY'}
+                        </span>
+                        {Number.isFinite(deltaMs) && (
+                          <span
+                            className={`border px-1 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                              deltaMs <= 0
+                                ? 'border-[#2d6a4f] bg-[#e6f4ec] text-[#1e5a3e]'
+                                : 'border-[#a8323e] bg-[#fae8e9] text-[#8d2430]'
+                            }`}
+                          >
+                            {deltaMs <= 0 ? '-' : '+'}{(Math.abs(deltaMs) / 1000).toFixed(2)}s
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
+                          Best
+                        </span>
+                        <span className="font-mono text-xs font-semibold tabular-nums">
+                          {formatLapMs(racing.bestLapMs)}
+                        </span>
+                        {medal && (
+                          <span className={`border px-1.5 py-0.5 text-[9px] font-bold tracking-wider ${medal.color}`}>
+                            {medal.label}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
+                          Sectors
+                        </span>
+                        <span className="font-mono text-xs font-bold tabular-nums">
+                          {racing.lapRunning ? `${Math.min(3, racing.nextCheckpoint)}/3` : '0/3'}
+                        </span>
+                      </div>
+                      <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8c6112]">
+                          Stars
+                        </span>
+                        <span className="font-mono text-xs font-bold text-[#8c6112] tabular-nums">
+                          {racing.starsCollected}/{racing.starsTotal}
+                        </span>
+                      </div>
+                      {racing.ghostActive && (
+                        <span className="border border-[#c49746] bg-[#fff5d6] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#7c580f]">
+                          Ghost
+                        </span>
+                      )}
+                      {racing.boosting && (
+                        <span className="border border-[#a8323e] bg-[#a8323e] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#faf6ee]">
+                          TURBO
+                        </span>
+                      )}
+                      {racing.questComplete && (
+                        <span className="border border-[#b8893a] bg-[#f8e7b6] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#6e4b0c]">
+                          GP Trophy
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 5-Light Start Countdown Pod */}
+                    {cd !== 0 && (
+                      <div className="flex items-center gap-2 border border-[#1e242b]/80 bg-[#1a1e24] px-4 py-2 shadow-xl">
+                        {[0, 1, 2, 3, 4].map((i) => {
+                          const onGreen = cd === -1;
+                          const onRed = cd > 0 && i < cd;
+                          return (
+                            <span
+                              key={i}
+                              className={`h-5 w-5 rounded-full border ${
+                                onGreen
+                                  ? 'border-[#8ef0a8] bg-[#28b852]'
+                                  : onRed
+                                  ? 'border-[#ff9aa0] bg-[#e8242e]'
+                                  : 'border-[#3a3f47] bg-[#2b1417]'
+                              }`}
+                            />
+                          );
+                        })}
+                        <span className="ml-1 font-mono text-xs font-bold uppercase tracking-widest text-[#faf6ee]">
+                          {cd === -1 ? 'GO!' : 'LIGHTS'}
+                        </span>
+                      </div>
                     )}
                   </div>
-                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#5d646b]">
-                      Sectors
-                    </span>
-                    <span className="font-mono text-xs font-bold tabular-nums">
-                      {racing.lapRunning ? `${Math.min(3, racing.nextCheckpoint)}/3` : '0/3'}
-                    </span>
+                )}
+
+                {/* Compact Daylight Corner Minimap (desktop + landscape mobile) */}
+                {gpPts && (
+                  <div className="pointer-events-none fixed right-3 top-28 z-10 hidden w-36 overflow-hidden border border-[#b8893a]/70 bg-[#efe3c8]/92 shadow-md sm:block">
+                    <svg viewBox="-118 -68 238 182" className="block h-auto w-full">
+                      <polygon
+                        points={gpPts}
+                        fill="none"
+                        stroke="#34383f"
+                        strokeWidth="12"
+                        strokeLinejoin="round"
+                      />
+                      <polygon
+                        points={gpPts}
+                        fill="none"
+                        stroke="#faf6ee"
+                        strokeWidth="1.2"
+                        strokeDasharray="4 4"
+                        strokeLinejoin="round"
+                        opacity="0.7"
+                      />
+                      <rect x="-2" y="88" width="4" height="16" fill="#a8323e" />
+                      {(racing.gpStars || []).map((st) =>
+                        st.collected ? null : (
+                          <circle key={st.id} cx={st.x} cy={st.z} r="5.2" fill="#f5be38" stroke="#1e242b" strokeWidth="1.2" />
+                        )
+                      )}
+                      {(racing.rivals || []).map((rv) => (
+                        <circle key={rv.id} cx={rv.x} cy={rv.z} r="4.8" fill={rv.color} stroke="#faf6ee" strokeWidth="1.2" />
+                      ))}
+                      <g transform={`translate(${playerPos?.x ?? 0}, ${playerPos?.z ?? 33}) rotate(${pDeg})`}>
+                        <polygon points="0,8 -5,-4 0,-1 5,-4" fill="#e02438" stroke="#faf6ee" strokeWidth="1.2" />
+                      </g>
+                    </svg>
                   </div>
-                  <div className="flex items-baseline gap-1.5 border-l border-[#b8893a]/35 pl-3">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8c6112]">
-                      Stars
-                    </span>
-                    <span className="font-mono text-xs font-bold text-[#8c6112] tabular-nums">
-                      {racing.starsCollected}/{racing.starsTotal}
-                    </span>
-                  </div>
-                  {racing.boosting && (
-                    <span className="border border-[#a8323e] bg-[#a8323e] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#faf6ee]">
-                      TURBO
-                    </span>
-                  )}
-                  {racing.questComplete && (
-                    <span className="border border-[#b8893a] bg-[#f8e7b6] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#6e4b0c]">
-                      GP Trophy
-                    </span>
-                  )}
-                </div>
-              </div>
+                )}
+              </>
             );
           })()}
 
@@ -2570,13 +2680,14 @@ export function MysteryHUD({ snapshot, actions }) {
                   ['ambienceVol', 'Breeze & Birdsong', 0, 1, 0.05],
                   ['sfxVol', 'Footsteps & SFX', 0, 1, 0.05],
                   ['mouseSens', 'Look Sensitivity', 0.4, 2.0, 0.1],
+                  ['steerSens', 'Driving Steering Sensitivity', 0.5, 1.8, 0.1],
                 ].map(([key, label, min, max, step]) => (
                   <label key={key} className="block">
                     <div className="flex justify-between text-xs text-[#1e242b]">
                       <span>{label}</span>
                       <span className="font-semibold text-[#a8323e] tabular-nums">
-                        {key === 'mouseSens'
-                          ? `${Number(settings[key]).toFixed(1)}×`
+                        {key === 'mouseSens' || key === 'steerSens'
+                          ? `${Number(settings[key] ?? 1.0).toFixed(1)}×`
                           : `${Math.round(Number(settings[key]) * 100)}%`}
                       </span>
                     </div>
@@ -2585,7 +2696,7 @@ export function MysteryHUD({ snapshot, actions }) {
                       min={min}
                       max={max}
                       step={step}
-                      value={settings[key]}
+                      value={settings[key] ?? 1.0}
                       onChange={(e) =>
                         actions.updateSettings({ [key]: parseFloat(e.target.value) })
                       }

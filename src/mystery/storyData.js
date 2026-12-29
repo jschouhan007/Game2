@@ -71,7 +71,7 @@ export const ZONES = {
     rainLevel: 0,
     spawn: { x: 0, y: 0, z: 33.5, yaw: Math.PI },
     mood: 'daylight',
-    shortDesc: 'Sunlit European cobbled lane with half-timbered shops, gatehouse, bunting, and fountain.',
+    shortDesc: 'Sunlit European cobbled lane with half-timbered shops, gatehouse, bunting, and open driving boulevard.',
   },
   bookshop: {
     id: 'bookshop',
