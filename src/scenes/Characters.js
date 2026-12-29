@@ -1487,6 +1487,7 @@ export function createJeetuRig() {
   setShadow(root);
   return {
     root,
+    parts: { body, head, leftArm, rightArm, lHandRig, rHandRig },
     setBiteStyle(style = 'spoon', dishType = '') {
       currentBiteStyle = style || 'spoon';
       if (dishType === 'pastry') {

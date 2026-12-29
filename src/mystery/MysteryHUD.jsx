@@ -12,6 +12,22 @@ import {
   WARDROBE_PALETTES,
   WARDROBE_HATS,
 } from './storyData.js';
+import {
+  RANGE_MILESTONES,
+  generateRangeStoryCardPng,
+  downloadDataUrl,
+} from './rangeCard.js';
+
+const RANGE_CARD_WEAPONS = [
+  { id: 'machine_gun', shortName: 'M249 LMG', name: 'Marigold M249 Range LMG' },
+  { id: 'bolt_rifle', shortName: 'Scoped Rifle', name: 'Precision .308 Bolt Rifle' },
+  { id: 'lever_rifle', shortName: 'Lever Rifle', name: 'Marigold .30-30 Lever Rifle' },
+  { id: 'revolver', shortName: 'Peacemaker .45', name: 'Peacemaker .45 Revolver' },
+  { id: 'semi_pistol', shortName: 'Compact .380', name: 'Marigold Compact .380' },
+  { id: 'snub_revolver', shortName: 'Snub .38', name: 'Detective .38 Snub-Nose' },
+  { id: 'target_revolver', shortName: 'Target .22', name: 'Gold Cup .22 Target Revolver' },
+  { id: 'derringer', shortName: 'Derringer', name: 'Brass Pocket Derringer' },
+];
 
 const ALL_CLUES = Object.values(CLUES);
 const ALL_ZONES = Object.values(ZONES);
@@ -1538,6 +1554,247 @@ function CarControllerOverlay({ vehicle, actions }) {
   );
 }
 
+function RangeStoryCardModal({ armory, actions, onClose }) {
+  const defaultW = armory?.prizeWeaponId || 'machine_gun';
+  const [selectedId, setSelectedId] = useState(defaultW);
+  const [cardUrl, setCardUrl] = useState('');
+  const [rendering, setRendering] = useState(true);
+  const [errMsg, setErrMsg] = useState('');
+
+  const activeWeapon =
+    RANGE_CARD_WEAPONS.find((w) => w.id === selectedId) || RANGE_CARD_WEAPONS[0];
+  const balloonsPopped = armory?.balloonsPopped ?? 0;
+  const shotsFired = armory?.shotsFired ?? 0;
+  const accuracyPct = armory?.accuracyPct ?? 100;
+  const tier = armory?.tier || null;
+  const outfitLabel = armory?.outfitLabel || 'Berry Coat';
+
+  useEffect(() => {
+    let cancelled = false;
+    setRendering(true);
+    setErrMsg('');
+    const raf = requestAnimationFrame(async () => {
+      try {
+        const portraitDataUrl = actions.captureRangePortraitDataUrl(activeWeapon.id);
+        const dateLabel = new Date().toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+        const pngUrl = await generateRangeStoryCardPng({
+          portraitDataUrl,
+          weaponName: activeWeapon.name,
+          balloonsPopped,
+          shotsFired,
+          accuracyPct,
+          tier,
+          outfitLabel,
+          dateLabel,
+        });
+        if (!cancelled) {
+          setCardUrl(pngUrl);
+          setRendering(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setErrMsg('Could not render card preview. Try switching weapons or reopening.');
+          setRendering(false);
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [
+    activeWeapon.id,
+    activeWeapon.name,
+    actions,
+    balloonsPopped,
+    shotsFired,
+    accuracyPct,
+    tier,
+    outfitLabel,
+  ]);
+
+  const handleDownload = () => {
+    if (!cardUrl) return;
+    downloadDataUrl(cardUrl, `jeetu-range-story-${balloonsPopped}.png`);
+  };
+
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#1e242b]/45 p-3 sm:p-6">
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden border border-[#b8893a]/75 bg-[#faf6ee] text-[#1e242b] shadow-2xl md:flex-row">
+        {/* Left: Crisp 9:16 Story Preview */}
+        <div className="flex flex-1 items-center justify-center border-b border-[#b8893a]/30 bg-[#f2e8d7] p-4 md:border-b-0 md:border-r">
+          <div className="relative flex aspect-[9/16] max-h-[60vh] w-full max-w-[330px] items-center justify-center overflow-hidden border-2 border-[#b8893a]/70 bg-[#fffaf1] shadow-lg md:max-h-[76vh]">
+            {cardUrl ? (
+              <img
+                src={cardUrl}
+                alt={`Jeetu holding ${activeWeapon.name} — 9:16 story card`}
+                className={`h-full w-full object-cover transition-opacity ${rendering ? 'opacity-50' : 'opacity-100'}`}
+              />
+            ) : (
+              <p className="px-6 text-center text-xs font-semibold uppercase tracking-[0.18em] text-[#7a6851]">
+                {errMsg || 'Capturing 3D Portrait…'}
+              </p>
+            )}
+            {rendering && cardUrl && (
+              <span className="absolute bottom-3 left-1/2 -translate-x-1/2 border border-[#b8893a]/70 bg-[#faf6ee] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#8d5d16] shadow-sm">
+                Updating…
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Controls, Milestones & Download */}
+        <div className="flex w-full flex-col justify-between gap-4 overflow-y-auto p-5 md:w-[360px]">
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-2 border-b border-[#b8893a]/30 pb-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#a8323e]">
+                  Marigold Range Club · 1080 × 1920
+                </p>
+                <h2 className="mt-0.5 font-display text-2xl font-bold leading-tight text-[#1e242b]">
+                  9:16 Story Card
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="cursor-pointer border border-[#b8893a]/50 bg-[#faf6ee] p-1.5 text-[#1e242b] transition hover:border-[#a8323e] hover:text-[#a8323e]"
+                aria-label="Close Story Card"
+              >
+                <IconClose />
+              </button>
+            </div>
+
+            {/* Active Prize Summary */}
+            <div className="border border-[#b8893a]/45 bg-[#f5ede0] px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#7a6851]">
+                  Current Prize
+                </span>
+                <span
+                  className="border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                  style={{
+                    borderColor: tier?.accent || '#a8323e',
+                    backgroundColor: tier?.badgeBg || '#faf6ee',
+                    color: tier?.textDark || '#5d646b',
+                  }}
+                >
+                  {tier ? tier.label : 'Challenger'}
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                <div className="border border-[#b8893a]/30 bg-[#faf6ee] py-1.5">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#a8323e]">
+                    {balloonsPopped}
+                  </p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#5d646b]">
+                    Hits
+                  </p>
+                </div>
+                <div className="border border-[#b8893a]/30 bg-[#faf6ee] py-1.5">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#1e242b]">
+                    {accuracyPct}%
+                  </p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#5d646b]">
+                    Accuracy
+                  </p>
+                </div>
+                <div className="border border-[#b8893a]/30 bg-[#faf6ee] py-1.5">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#1e242b]">
+                    {shotsFired}
+                  </p>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#5d646b]">
+                    Shots
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Prize Milestones */}
+            <div>
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#5d646b]">
+                Prize Milestones
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {RANGE_MILESTONES.map((m) => {
+                  const unlocked = balloonsPopped >= m.min;
+                  return (
+                    <div
+                      key={m.id}
+                      className="border px-2 py-1.5 text-center"
+                      style={{
+                        borderColor: unlocked ? m.accent : 'rgba(184,137,58,0.35)',
+                        backgroundColor: unlocked ? m.badgeBg : '#faf6ee',
+                        color: unlocked ? m.textDark : '#8c8378',
+                      }}
+                    >
+                      <p className="text-[10px] font-bold uppercase tracking-wider">
+                        {unlocked ? '★ ' : ''}{m.short}
+                      </p>
+                      <p className="font-mono text-[10px] font-semibold tabular-nums">
+                        {m.min} hits
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Choose Pose Weapon */}
+            <div>
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#5d646b]">
+                Choose Jeetu’s Weapon
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {RANGE_CARD_WEAPONS.map((w) => {
+                  const active = w.id === activeWeapon.id;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => setSelectedId(w.id)}
+                      className={`cursor-pointer border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
+                        active
+                          ? 'border-[#a8323e] bg-[#a8323e] text-[#faf6ee]'
+                          : 'border-[#b8893a]/45 bg-[#faf6ee] text-[#1e242b] hover:border-[#a8323e]'
+                      }`}
+                    >
+                      {w.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 border-t border-[#b8893a]/30 pt-3">
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={!cardUrl || rendering}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 bg-[#a8323e] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8d2833] disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <IconDownload />
+              <span>Download 9:16 PNG (Insta Story)</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full cursor-pointer border border-[#b8893a]/60 bg-[#faf6ee] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#1e242b] transition hover:border-[#a8323e] hover:text-[#a8323e]"
+            >
+              Back to Range
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MysteryHUD({ snapshot, actions }) {
   const [notebookTab, setNotebookTab] = useState('board');
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1545,6 +1802,7 @@ export function MysteryHUD({ snapshot, actions }) {
   const [showPresentDrawer, setShowPresentDrawer] = useState(false);
   const [showMap, setShowMap] = useState(false);
   const [showWardrobe, setShowWardrobe] = useState(false);
+  const [showRangeCard, setShowRangeCard] = useState(false);
   const [boothCaption, setBoothCaption] = useState(PHOTO_CAPTIONS[0]);
 
   useEffect(() => {
@@ -1560,15 +1818,17 @@ export function MysteryHUD({ snapshot, actions }) {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.code === 'KeyM' && snapshot?.state === M_STATES.PLAYING && !snapshot?.photoMode) {
         setShowWardrobe(false);
+        setShowRangeCard(false);
         setShowMap((prev) => !prev);
-      } else if (e.code === 'Escape' && (showMap || showWardrobe)) {
+      } else if (e.code === 'Escape' && (showMap || showWardrobe || showRangeCard)) {
         setShowMap(false);
         setShowWardrobe(false);
+        setShowRangeCard(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [snapshot?.state, snapshot?.photoMode, showMap, showWardrobe]);
+  }, [snapshot?.state, snapshot?.photoMode, showMap, showWardrobe, showRangeCard]);
 
   if (!snapshot) return null;
 
@@ -1787,12 +2047,29 @@ export function MysteryHUD({ snapshot, actions }) {
                     onClick={() => {
                       setShowMap(false);
                       setShowWardrobe(false);
+                      setShowRangeCard(false);
                       actions.spawnSupercarAtTrack();
                     }}
                     className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#a8323e] bg-[#a8323e] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8c2832]"
                     aria-label="Race Supercars on Track"
                   >
                     <span>Race</span>
+                  </button>
+                )}
+                {!activeVehicle && armory?.unlockedCard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMap(false);
+                      setShowWardrobe(false);
+                      actions.setFiringHeld(false);
+                      setShowRangeCard(true);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#a37218] bg-[#fff4cf] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#5a3d06] shadow-sm transition hover:border-[#a8323e] hover:text-[#a8323e]"
+                    aria-label="Open 9:16 Range Story Card"
+                  >
+                    <IconCamera />
+                    <span className="hidden sm:inline">Story Card</span>
                   </button>
                 )}
                 <button
@@ -2076,34 +2353,81 @@ export function MysteryHUD({ snapshot, actions }) {
                       </button>
                     </div>
                   )}
-                  {/* Equipped Armory Firearm Crosshair + Ammo & Fire Controls */}
+                  {/* Equipped Armory Firearm Crosshair + Ammo & Fire Controls (Jeetu's First-Person POV) */}
                   {armory?.weaponId && !photoMode && (
                     <>
                       <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2">
-                        <div className="relative h-7 w-7">
-                          <span className="absolute left-1/2 top-0 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
-                          <span className="absolute bottom-0 left-1/2 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
-                          <span className="absolute left-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
-                          <span className="absolute right-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
-                          <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#a8323e]" />
-                        </div>
+                        {armory.aiming && armory.weaponId === 'bolt_rifle' ? (
+                          <div className="relative flex h-44 w-44 items-center justify-center rounded-full border-2 border-[#b8893a]/90 bg-transparent shadow-sm">
+                            <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-[#1e242b]/85" />
+                            <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#1e242b]/85" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#a8323e]" />
+                          </div>
+                        ) : armory.aiming && armory.weaponId === 'machine_gun' ? (
+                          <div className="relative flex h-24 w-28 items-center justify-center rounded-md border-2 border-[#23282f]/80 bg-transparent shadow-sm">
+                            <span className="absolute left-2 top-1/2 h-0.5 w-3 -translate-y-1/2 bg-[#23282f]/60" />
+                            <span className="absolute right-2 top-1/2 h-0.5 w-3 -translate-y-1/2 bg-[#23282f]/60" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#c92a2a]" />
+                          </div>
+                        ) : (
+                          <div className={`relative transition-all ${armory.aiming ? 'h-5 w-5' : 'h-7 w-7'}`}>
+                            <span className="absolute left-1/2 top-0 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
+                            <span className="absolute bottom-0 left-1/2 h-2 w-0.5 -translate-x-1/2 bg-[#faf6ee] shadow-sm" />
+                            <span className="absolute left-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
+                            <span className="absolute right-0 top-1/2 h-0.5 w-2 -translate-y-1/2 bg-[#faf6ee] shadow-sm" />
+                            <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#a8323e]" />
+                          </div>
+                        )}
                       </div>
                       <div className="pointer-events-auto fixed bottom-20 right-4 z-20 flex flex-col items-end gap-2 sm:bottom-6 sm:right-6">
                         <div className="border border-[#b8893a]/70 bg-[#faf6ee]/97 px-4 py-2 text-right text-[#1e242b] shadow-lg">
                           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#a8323e]">
-                            {armory.shortName}
+                            {armory.shortName} · POV
                           </p>
                           <p className="font-mono text-lg font-bold tabular-nums leading-tight">
                             {armory.reloading ? 'RELOAD…' : `${armory.ammo} / ${armory.maxAmmo}`}
                           </p>
+                          <p className="mt-0.5 text-[10px] font-semibold tracking-wide text-[#5d646b] tabular-nums">
+                            {armory.tier
+                              ? `${armory.tier.short} · ${armory.balloonsPopped} hits${armory.nextMilestone ? ` (next ${armory.nextMilestone})` : ''}`
+                              : `${armory.balloonsPopped}/${armory.nextMilestone ?? 5} to Bronze Card`}
+                          </p>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {armory.fullAuto ? (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                                actions.fireWeapon();
+                                actions.setFiringHeld(true);
+                              }}
+                              onPointerUp={() => actions.setFiringHeld(false)}
+                              onPointerLeave={() => actions.setFiringHeld(false)}
+                              onPointerCancel={() => actions.setFiringHeld(false)}
+                              className="cursor-pointer touch-none select-none border border-[#a8323e] bg-[#a8323e] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-md transition hover:bg-[#8d2833] active:bg-[#73202a]"
+                            >
+                              Hold Fire (F)
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={actions.fireWeapon}
+                              className="cursor-pointer border border-[#a8323e] bg-[#a8323e] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-md transition hover:bg-[#8d2833]"
+                            >
+                              Fire (F)
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={actions.fireWeapon}
-                            className="cursor-pointer border border-[#a8323e] bg-[#a8323e] px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-md transition hover:bg-[#8d2833]"
+                            onClick={actions.toggleAim}
+                            className={`cursor-pointer border px-3 py-2 text-xs font-bold uppercase tracking-wider shadow-md transition ${
+                              armory.aiming
+                                ? 'border-[#1e242b] bg-[#1e242b] text-[#faf6ee]'
+                                : 'border-[#b8893a]/70 bg-[#faf6ee]/97 text-[#1e242b] hover:bg-[#f3ece0]'
+                            }`}
                           >
-                            Fire (F)
+                            {armory.aiming ? 'Unzoom (Z)' : 'Aim (Z)'}
                           </button>
                           <button
                             type="button"
@@ -2114,7 +2438,28 @@ export function MysteryHUD({ snapshot, actions }) {
                           </button>
                           <button
                             type="button"
-                            onClick={actions.holsterWeapon}
+                            onClick={() => {
+                              if (!armory.unlockedCard) return;
+                              actions.setFiringHeld(false);
+                              setShowRangeCard(true);
+                            }}
+                            disabled={!armory.unlockedCard}
+                            className={`border px-3 py-2 text-xs font-bold uppercase tracking-wider shadow-md transition ${
+                              armory.unlockedCard
+                                ? 'cursor-pointer border-[#a37218] bg-[#fff4cf] text-[#5a3d06] hover:border-[#a8323e] hover:text-[#a8323e]'
+                                : 'cursor-not-allowed border-[#b8893a]/40 bg-[#faf6ee]/85 text-[#8c8378]'
+                            }`}
+                          >
+                            {armory.unlockedCard
+                              ? 'Story Card (9:16)'
+                              : `${Math.max(0, (armory.nextMilestone ?? 5) - armory.balloonsPopped)} to Card`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              actions.setFiringHeld(false);
+                              actions.holsterWeapon();
+                            }}
                             className="cursor-pointer border border-[#5d646b]/50 bg-[#faf6ee]/97 px-3 py-2 text-xs font-bold uppercase tracking-wider text-[#5d646b] shadow-md transition hover:text-[#1e242b]"
                           >
                             Put Away
@@ -2181,6 +2526,13 @@ export function MysteryHUD({ snapshot, actions }) {
           onToggleLivery={actions.setTrackLivery}
           onChange={actions.setWardrobe}
           onClose={() => setShowWardrobe(false)}
+        />
+      )}
+      {showRangeCard && state === M_STATES.PLAYING && (
+        <RangeStoryCardModal
+          armory={armory}
+          actions={actions}
+          onClose={() => setShowRangeCard(false)}
         />
       )}
 

@@ -5,8 +5,9 @@ import { PBRMaterialLibrary } from './pbrTextures.js';
 import { VenueBuilder } from './VenueBuilder.js';
 import { MysteryAudio } from './MysteryAudio.js';
 import { M_STATES, CHAPTERS, ZONES, CLUES, NPC_DIALOGUES, FINALE_EXCHANGE, FRIENDS_CAST, DEDUCTION_PAIRS, BIRTHDAY_CARD, GOLDEN_STAMPS, WARDROBE_PALETTES, SCENIC_BENCHES } from './storyData.js';
-import { ARMORY_WEAPONS, buildDetailedWeapon } from './ArmoryBuilder.js';
+import { ARMORY_WEAPONS, buildDetailedWeapon, buildJeetuArmPair } from './ArmoryBuilder.js';
 import { BIRTHDAY_BOOKS, STORE_GIFTS } from './StoreDetailsBuilder.js';
+import { RANGE_MILESTONES, getRangeProgress } from './rangeCard.js';
 
 const SAVE_KEY = 'jeetu_birthday_case_save_v2';
 
@@ -122,11 +123,20 @@ export class MysteryEngine {
     this.fireCooldown = 0;
     this.recoilAmt = 0;
     this.reloadTimer = 0;
+    this.aiming = false;
+    this._aimBlend = 0;
     this._weaponViewMesh = null;
+    this._fpsArms = null;
     this.activeBook = null;
     this.bookIdx = 0;
     this.cupcakesCollected = 0;
     this.balloonsPopped = 0;
+    this.shotsFired = 0;
+    this.lastPrizeWeaponId = 'machine_gun';
+    this.firingHeld = false;
+    this._keyFireHeld = false;
+    this._ptrFireHeld = false;
+    this._ptrDownAt = 0;
     this._dragDist = 0;
     this._aimOrigin = new THREE.Vector3();
     this._aimDir = new THREE.Vector3();
@@ -203,7 +213,7 @@ export class MysteryEngine {
     this.scene.background = new THREE.Color(0x8cc2eb);
     this.scene.fog = null;
 
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.15, 360);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.06, 360);
     this.camera.position.set(10, 4.2, 42);
     this.scene.add(this.camera);
 
@@ -324,7 +334,11 @@ export class MysteryEngine {
         this.reloadWeapon();
       }
       if (e.code === 'KeyF' && this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
-        this.fireWeapon();
+        if (!e.repeat) this.fireWeapon();
+        this._keyFireHeld = true;
+      }
+      if (e.code === 'KeyZ' && this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
+        this.toggleAim();
       }
       if (e.code === 'KeyE' || e.code === 'Enter') {
         if (this.state === M_STATES.PLAYING) {
@@ -384,12 +398,21 @@ export class MysteryEngine {
       if (e.code === 'KeyD' || e.code === 'ArrowRight') this.keys.d = false;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.keys.shift = false;
       if (e.code === 'Space') this.keys.space = false;
+      if (e.code === 'KeyF') this._keyFireHeld = false;
     };
     this._onPtrDown = (e) => {
+      if (e.button === 2 && this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
+        this.setAim(true);
+        return;
+      }
       this._dragging = true;
       this._dragDist = 0;
       this._lastPtrX = e.clientX;
       this._lastPtrY = e.clientY;
+      this._ptrDownAt = performance.now();
+      if (e.button === 0 && this.equippedWeaponId === 'machine_gun' && !this.activeVehicle && !this.activeBook && this.state === M_STATES.PLAYING) {
+        this._ptrFireHeld = true;
+      }
     };
     this._onPtrMove = (e) => {
       if (!this._dragging || this.state !== M_STATES.PLAYING) return;
@@ -398,19 +421,36 @@ export class MysteryEngine {
       this._dragDist += Math.hypot(dx, dy);
       this._lastPtrX = e.clientX;
       this._lastPtrY = e.clientY;
-      const s = 0.0052 * this.settings.mouseSens;
+      const inFps = Boolean(this.equippedWeaponId && !this.activeVehicle && !this.photoMode && !this.activeBenchView && !this.carouselRide);
+      const aimSlow = inFps && this.aiming ? (this.equippedWeaponId === 'bolt_rifle' ? 0.42 : 0.65) : 1.0;
+      const s = 0.0052 * this.settings.mouseSens * aimSlow;
       this.camYaw -= dx * s;
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * s, -0.18, 0.92);
+      this.camPitch = THREE.MathUtils.clamp(
+        this.camPitch + dy * s,
+        inFps ? -0.72 : -0.18,
+        inFps ? 0.72 : 0.92
+      );
     };
-    this._onPtrUp = () => {
+    this._onPtrUp = (e) => {
+      if (e?.button === 2 && this.aiming) {
+        this.setAim(false);
+        return;
+      }
+      this._ptrFireHeld = false;
       const wasClick = this._dragging && this._dragDist < 6;
       this._dragging = false;
       if (wasClick && this.equippedWeaponId && !this.activeVehicle && !this.activeBook && this.state === M_STATES.PLAYING) {
         this.fireWeapon();
       }
     };
+    this._onContextMenu = (e) => {
+      if (this.equippedWeaponId && !this.activeVehicle && this.state === M_STATES.PLAYING) {
+        e.preventDefault();
+      }
+    };
     this._onWheel = (e) => {
       if (this.state !== M_STATES.PLAYING) return;
+      if (this.equippedWeaponId && !this.activeVehicle) return;
       this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 2.4, 7.8);
     };
 
@@ -420,6 +460,7 @@ export class MysteryEngine {
     this.canvas.addEventListener('pointerdown', this._onPtrDown);
     window.addEventListener('pointermove', this._onPtrMove);
     window.addEventListener('pointerup', this._onPtrUp);
+    this.canvas.addEventListener('contextmenu', this._onContextMenu);
     this.canvas.addEventListener('wheel', this._onWheel, { passive: true });
   }
 
@@ -460,6 +501,9 @@ export class MysteryEngine {
         bestLapMs: this.bestLapMs,
         trackQuestComplete: this.trackQuestComplete,
         trackLiveryOn: this.trackLiveryOn,
+        balloonsPopped: this.balloonsPopped,
+        shotsFired: this.shotsFired,
+        lastPrizeWeaponId: this.lastPrizeWeaponId,
         settings: this.settings,
       }));
       this.hasSave = true;
@@ -517,6 +561,9 @@ export class MysteryEngine {
     this.activeBook = null;
     this.cupcakesCollected = 0;
     this.balloonsPopped = 0;
+    this.shotsFired = 0;
+    this.lastPrizeWeaponId = 'machine_gun';
+    if (this.venue?.armory) this.venue.armory.poppedTotal = 0;
     this.photoMode = false;
     this.candlesLit = true;
     this.cakeSliced = false;
@@ -564,6 +611,10 @@ export class MysteryEngine {
     this.bestLapMs = typeof d.bestLapMs === 'number' ? d.bestLapMs : null;
     this.trackQuestComplete = Boolean(d.trackQuestComplete);
     this.trackLiveryOn = Boolean(d.trackLiveryOn);
+    this.balloonsPopped = Number.isFinite(d.balloonsPopped) ? d.balloonsPopped : 0;
+    this.shotsFired = Number.isFinite(d.shotsFired) ? d.shotsFired : this.balloonsPopped;
+    this.lastPrizeWeaponId = typeof d.lastPrizeWeaponId === 'string' && ARMORY_WEAPONS[d.lastPrizeWeaponId] ? d.lastPrizeWeaponId : 'machine_gun';
+    if (this.venue?.armory) this.venue.armory.poppedTotal = this.balloonsPopped;
     this.lapRunning = false;
     this.currentLapMs = 0;
     this.nextCheckpoint = 0;
@@ -1339,6 +1390,9 @@ export class MysteryEngine {
       hat: this.wardrobe.hat,
       holdingGelato: this.wardrobe.holdingGelato,
     });
+    if (this._fpsArms) {
+      this._fpsArms.setJacketColor(pal.jacketColor);
+    }
   }
 
   setWardrobe(partial = {}) {
@@ -2421,35 +2475,96 @@ export class MysteryEngine {
       }
     }
 
-    const lam = this.settings.reducedMotion ? 16 : 7.5;
-    this.camera.position.lerp(_camDesired, 1 - Math.exp(-lam * dt));
-    this._curCamLook.lerp(_camLook, 1 - Math.exp(-lam * dt));
-    this.camera.lookAt(this._curCamLook);
+    const inFpsWeaponView = Boolean(
+      this.equippedWeaponId &&
+      !this.activeVehicle &&
+      !this.photoMode &&
+      !this.activeBenchView &&
+      !this.carouselRide &&
+      this.state === M_STATES.PLAYING
+    );
+    this.jeetuRig.root.visible = !inFpsWeaponView;
 
-    // Update detailed equipped firearm view-model (bob, recoil kick & reload dip)
+    if (inFpsWeaponView) {
+      // True first-person POV from Jeetu's eyes looking OUTWARD toward targets
+      const wId = this.equippedWeaponId;
+      const targetFov = this.aiming
+        ? wId === 'bolt_rifle'
+          ? 26
+          : wId === 'lever_rifle' || wId === 'target_revolver'
+          ? 40
+          : wId === 'machine_gun'
+          ? 42
+          : wId === 'derringer'
+          ? 46
+          : 44
+        : 56;
+      if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 11, dt);
+        this.camera.updateProjectionMatrix();
+      }
+      const eyeY = this.player.y + 1.32;
+      const lookPitch = THREE.MathUtils.clamp(-this.camPitch, -0.72, 0.72);
+      const cosP = Math.cos(lookPitch);
+      const fx = -Math.sin(this.camYaw) * cosP;
+      const fy = Math.sin(lookPitch);
+      const fz = -Math.cos(this.camYaw) * cosP;
+
+      this.player.yaw = this.camYaw + Math.PI;
+      this.camera.position.set(this.player.x, eyeY, this.player.z);
+      this._curCamLook.set(this.player.x + fx * 20, eyeY + fy * 20, this.player.z + fz * 20);
+      this.camera.lookAt(this._curCamLook);
+    } else {
+      const lam = this.settings.reducedMotion ? 16 : 7.5;
+      this.camera.position.lerp(_camDesired, 1 - Math.exp(-lam * dt));
+      this._curCamLook.lerp(_camLook, 1 - Math.exp(-lam * dt));
+      this.camera.lookAt(this._curCamLook);
+    }
+
+    // Update detailed equipped firearm view-model (barrel points strictly -Z outward from Jeetu's POV)
     if (this._weaponViewMesh) {
-      const showGun = Boolean(this.equippedWeaponId && !this.activeVehicle && !this.photoMode && !this.activeBenchView && !this.carouselRide && this.state === M_STATES.PLAYING);
-      this._weaponViewMesh.visible = showGun;
-      if (showGun) {
-        const isRevolver = this.equippedWeaponId === 'revolver';
-        const baseX = isRevolver ? 0.22 : 0.21;
-        const baseY = isRevolver ? -0.18 : -0.20;
-        const baseZ = isRevolver ? -0.44 : -0.52;
-        const moveBob = Math.min(1, Math.abs(this.player.speed) / 3.8);
-        const bobX = Math.cos(t * 7.5) * 0.008 * moveBob;
-        const bobY = Math.abs(Math.sin(t * 7.5)) * 0.01 * moveBob;
-        const reloadDip = this.reloadTimer > 0 ? Math.sin((this.reloadTimer / 1.05) * Math.PI) * 0.16 : 0;
+      if (inFpsWeaponView) {
+        const wId = this.equippedWeaponId;
+        this._aimBlend = THREE.MathUtils.damp(this._aimBlend, this.aiming ? 1 : 0, 14, dt);
+        const aimT = this._aimBlend;
+        // Hide bolt rifle mesh once zoomed fully into the crisp telescopic scope reticle
+        this._weaponViewMesh.visible = !(wId === 'bolt_rifle' && aimT > 0.68);
+        // Hip-fire -> ADS aligned precisely with each weapon's front sight / 3-dot / bead / scope axis
+        const presets = {
+          derringer:       { hx: 0.19, hy: -0.175, hz: -0.37, ax: 0, ay: -0.132, az: -0.32 },
+          semi_pistol:     { hx: 0.20, hy: -0.175, hz: -0.40, ax: 0, ay: -0.130, az: -0.34 },
+          snub_revolver:   { hx: 0.20, hy: -0.165, hz: -0.39, ax: 0, ay: -0.118, az: -0.34 },
+          target_revolver: { hx: 0.21, hy: -0.180, hz: -0.46, ax: 0, ay: -0.122, az: -0.39 },
+          revolver:        { hx: 0.21, hy: -0.170, hz: -0.43, ax: 0, ay: -0.118, az: -0.37 },
+          lever_rifle:     { hx: 0.22, hy: -0.200, hz: -0.56, ax: 0, ay: -0.092, az: -0.46 },
+          bolt_rifle:      { hx: 0.23, hy: -0.210, hz: -0.58, ax: 0, ay: -0.120, az: -0.46 },
+          machine_gun:     { hx: 0.14, hy: -0.215, hz: -0.56, ax: 0, ay: -0.138, az: -0.46 },
+        };
+        const p = presets[wId] || presets.revolver;
+
+        const baseX = THREE.MathUtils.lerp(p.hx, p.ax, aimT);
+        const baseY = THREE.MathUtils.lerp(p.hy, p.ay, aimT);
+        const baseZ = THREE.MathUtils.lerp(p.hz, p.az, aimT);
+
+        const moveBob = Math.min(1, Math.abs(this.player.speed) / 3.8) * (1 - aimT * 0.72);
+        const bobX = Math.cos(t * 7.5) * 0.006 * moveBob;
+        const bobY = Math.abs(Math.sin(t * 7.5)) * 0.008 * moveBob;
+        const reloadDip = this.reloadTimer > 0 ? Math.sin((this.reloadTimer / 0.85) * Math.PI) * 0.16 : 0;
         this.recoilAmt = THREE.MathUtils.damp(this.recoilAmt, 0, 14, dt);
+
         this._weaponViewMesh.position.set(
           baseX + bobX,
-          baseY - bobY - reloadDip + this.recoilAmt * 0.03,
-          baseZ + this.recoilAmt * 0.11
+          baseY - bobY - reloadDip + this.recoilAmt * 0.015,
+          baseZ + this.recoilAmt * 0.09
         );
+        // Outer pivot space: +X right, +Y up, -Z forward. +rotX tilts muzzle UP on recoil!
         this._weaponViewMesh.rotation.set(
-          -this.recoilAmt * 0.45 - reloadDip * 1.4,
-          Math.PI + 0.03,
+          this.recoilAmt * 0.38 - reloadDip * 1.15,
+          (1 - aimT) * 0.025,
           0
         );
+      } else {
+        this._weaponViewMesh.visible = false;
       }
     }
 
@@ -2465,18 +2580,71 @@ export class MysteryEngine {
       this.camera.remove(this._weaponViewMesh);
       this._weaponViewMesh = null;
     }
+    // Wrap inside outer camera-space pivot so inner barrel (+Z rotated PI) points strictly -Z outward
+    const pivot = new THREE.Group();
     const mesh = buildDetailedWeapon(id);
-    mesh.scale.setScalar(id === 'revolver' ? 1.15 : 0.92);
-    this.camera.add(mesh);
-    this._weaponViewMesh = mesh;
+    mesh.rotation.y = Math.PI;
+    const viewScale = {
+      derringer: 0.86,
+      semi_pistol: 0.86,
+      snub_revolver: 0.86,
+      target_revolver: 0.82,
+      revolver: 0.84,
+      lever_rifle: 0.76,
+      bolt_rifle: 0.74,
+      machine_gun: 0.82,
+    }[id] || 0.84;
+    mesh.scale.setScalar(viewScale);
+    pivot.add(mesh);
+    // Two-handed Jeetu arms realistically gripping the M249 LMG!
+    if (id === 'machine_gun') {
+      const pal = WARDROBE_PALETTES.find((p) => p.id === this.wardrobe.paletteId) || WARDROBE_PALETTES[0];
+      const arms = buildJeetuArmPair(pal.jacketColor);
+      pivot.add(arms.group);
+      this._fpsArms = arms;
+    } else {
+      this._fpsArms = null;
+    }
+    this.camera.add(pivot);
+    this._weaponViewMesh = pivot;
     this.equippedWeaponId = id;
+    this.lastPrizeWeaponId = id;
+    this.aiming = false;
+    this._aimBlend = 0;
+    this.firingHeld = false;
+    this._keyFireHeld = false;
+    this._ptrFireHeld = false;
     this.maxAmmo = spec.magSize;
     this.ammo = spec.magSize;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.recoilAmt = 0;
+    // Face straight out the East doorway toward the balloon gallery when picking up inside the Armory
+    if (this.player.x < -51 && this.player.z < 2 && this.player.z > -18) {
+      this.camYaw = -Math.PI / 2;
+    }
+    this.camPitch = 0;
     this.audio.playReload();
-    this._showToast(`Equipped ${spec.name} — Click or press F to pop balloons · R to reload!`);
+    this._showToast(
+      spec.fullAuto
+        ? `Equipped ${spec.name} — Hold Click/F for full-auto · Right-click/Z to aim · R to reload!`
+        : `Equipped ${spec.name} — Click/F to fire · Right-click/Z to aim · R to reload!`
+    );
+    this._emit(true);
+  }
+
+  setAim(on) {
+    if (!this.equippedWeaponId) return;
+    const next = Boolean(on);
+    if (this.aiming === next) return;
+    this.aiming = next;
+    this._emit(true);
+  }
+
+  toggleAim() {
+    if (!this.equippedWeaponId) return;
+    this.aiming = !this.aiming;
+    this.audio.playClick();
     this._emit(true);
   }
 
@@ -2487,10 +2655,18 @@ export class MysteryEngine {
       this._weaponViewMesh = null;
     }
     this.equippedWeaponId = null;
+    this._fpsArms = null;
+    this.firingHeld = false;
+    this._keyFireHeld = false;
+    this._ptrFireHeld = false;
+    this.aiming = false;
+    this._aimBlend = 0;
     this.ammo = 0;
     this.maxAmmo = 0;
     this.reloadTimer = 0;
     this.recoilAmt = 0;
+    this.jeetuRig.root.visible = true;
+    this.camPitch = 0.22;
     if (!silent) {
       this.audio.playClick();
       this._showToast('Weapon holstered.');
@@ -2513,6 +2689,13 @@ export class MysteryEngine {
     this._emit(true);
   }
 
+  setFiringHeld(on) {
+    this.firingHeld = Boolean(on);
+    if (this.firingHeld) {
+      this.fireWeapon();
+    }
+  }
+
   fireWeapon() {
     if (!this.equippedWeaponId || this.activeVehicle || this.state !== M_STATES.PLAYING) return;
     const spec = ARMORY_WEAPONS[this.equippedWeaponId];
@@ -2523,27 +2706,166 @@ export class MysteryEngine {
     }
     this.audio.unlock();
     this.ammo -= 1;
+    this.shotsFired += 1;
     this.fireCooldown = spec.fireCooldown;
-    this.recoilAmt = spec.recoil * 1.4;
+    this.recoilAmt = spec.recoil * (this.aiming ? 0.85 : 1.32);
     this.audio.playGunshot(spec.id);
 
     this.camera.getWorldPosition(this._aimOrigin);
     this.camera.getWorldDirection(this._aimDir);
-    if (spec.spread > 0) {
-      this._aimDir.x += (Math.random() - 0.5) * spec.spread;
-      this._aimDir.y += (Math.random() - 0.5) * spec.spread;
-      this._aimDir.z += (Math.random() - 0.5) * spec.spread;
+    const spread = this.aiming ? (spec.fullAuto ? 0.004 : 0) : spec.spread;
+    if (spread > 0) {
+      this._aimDir.x += (Math.random() - 0.5) * spread;
+      this._aimDir.y += (Math.random() - 0.5) * spread;
+      this._aimDir.z += (Math.random() - 0.5) * spread;
       this._aimDir.normalize();
     }
     const hit = this.venue?.armory?.raycastBalloon?.(this._aimOrigin, this._aimDir, spec.range);
     if (hit) {
+      const prevPop = this.balloonsPopped;
       this.balloonsPopped = this.venue.armory.poppedTotal;
+      this.lastPrizeWeaponId = spec.id;
       this.audio.playBalloonPop();
-      this._showToast(`POP! Balloon target hit (${this.balloonsPopped} popped!)`);
+      const crossed = RANGE_MILESTONES.find((m) => prevPop < m.min && this.balloonsPopped >= m.min);
+      if (crossed) {
+        this.audio.playPrizeFanfare();
+        this._showToast(`PRIZE UNLOCKED: ${crossed.label} (${this.balloonsPopped} popped)! Tap Story Card to download!`);
+      } else {
+        this._showToast(`POP! Balloon target hit (${this.balloonsPopped} popped!)`);
+      }
+      this._persistSave();
     } else if (this.ammo === 0) {
       this._showToast(`Out of rounds — press R to reload ${spec.shortName}.`);
     }
     this._emit(true);
+  }
+
+  /**
+   * Render a crisp bright-daylight 3D studio portrait of Jeetu holding the specified weapon
+   * into an offscreen WebGLRenderTarget (zero main canvas flicker!) and return a PNG dataURL.
+   */
+  captureRangePortraitDataUrl(weaponId = '') {
+    if (!this.renderer || this._disposed) return '';
+    const wId = ARMORY_WEAPONS[weaponId]
+      ? weaponId
+      : ARMORY_WEAPONS[this.equippedWeaponId]
+      ? this.equippedWeaponId
+      : this.lastPrizeWeaponId || 'machine_gun';
+
+    const size = 640;
+    const rt = new THREE.WebGLRenderTarget(size, size, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+    });
+    const studio = new THREE.Scene();
+    studio.background = new THREE.Color(0xcce7fc);
+    if (this.scene?.environment) {
+      studio.environment = this.scene.environment;
+    }
+
+    const hemi = new THREE.HemisphereLight(0xf3f9ff, 0xe8cfb0, 1.45);
+    const key = new THREE.DirectionalLight(0xfff5e4, 2.1);
+    key.position.set(2.4, 3.8, 3.4);
+    const rim = new THREE.DirectionalLight(0xffe1e8, 0.85);
+    rim.position.set(-2.5, 2.6, -2.2);
+    studio.add(hemi, key, rim);
+
+    // Subtle sunlit wooden studio pedestal disc
+    const floorGeo = new THREE.CircleGeometry(2.4, 32);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xf4e3cb, roughness: 0.72 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    studio.add(floor);
+
+    // Clone Jeetu in her exact active wardrobe (coat/scarf/hat/crown!)
+    const pal = WARDROBE_PALETTES.find((p) => p.id === this.wardrobe.paletteId) || WARDROBE_PALETTES[0];
+    const rig = createJeetuRig();
+    rig.setWardrobe({
+      jacketColor: pal.jacketColor,
+      scarfColor: pal.scarfColor,
+      hat: this.wardrobe.hat,
+      holdingGelato: false,
+    });
+    rig.animate(0.2, 0, true, false, 'normal');
+    rig.setHappyEating(true); // Bright cheerful smile!
+    rig.root.rotation.y = 0.24;
+    studio.add(rig.root);
+
+    // Pose Jeetu's arms holding the selected weapon naturally!
+    const gun = buildDetailedWeapon(wId);
+    const isLong = wId === 'machine_gun' || wId === 'lever_rifle' || wId === 'bolt_rifle';
+    const { leftArm, rightArm, lHandRig, rHandRig, body, head } = rig.parts;
+
+    if (isLong) {
+      // Realistic two-handed cross-body hold so every part of the LMG / rifle shines!
+      rightArm.rotation.set(-0.98, 0.0, -0.34);
+      leftArm.rotation.set(-1.12, 0.0, 0.56);
+      rHandRig.setCurl(0.75);
+      lHandRig.setCurl(0.68);
+      head.rotation.set(-0.04, -0.18, 0.06);
+      gun.rotation.set(0.06, 1.24, -0.18);
+      gun.position.set(0.04, 1.32, 0.48);
+      const s = wId === 'machine_gun' ? 1.18 : 1.05;
+      gun.scale.setScalar(s);
+    } else {
+      // Confident hero range pose holding pistol/revolver across waist/chest with support hand
+      rightArm.rotation.set(-1.18, 0.0, -0.2);
+      leftArm.rotation.set(-0.88, 0.0, 0.42);
+      rHandRig.setCurl(0.78);
+      lHandRig.setCurl(0.55);
+      head.rotation.set(-0.03, -0.16, 0.05);
+      gun.rotation.set(-0.08, 0.72, -0.14);
+      gun.position.set(0.18, 1.48, 0.52);
+      gun.scale.setScalar(1.38);
+    }
+    body.add(gun);
+
+    const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+    cam.position.set(0.08, 1.82, 2.75);
+    cam.lookAt(0.02, 1.62, 0.08);
+
+    const prevTarget = this.renderer.getRenderTarget();
+    const prevAutoUpdate = this.renderer.shadowMap.autoUpdate;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.setRenderTarget(rt);
+    this.renderer.clear();
+    this.renderer.render(studio, cam);
+
+    const pixels = new Uint8Array(size * size * 4);
+    this.renderer.readRenderTargetPixels(rt, 0, 0, size, size, pixels);
+    this.renderer.setRenderTarget(prevTarget);
+    this.renderer.shadowMap.autoUpdate = prevAutoUpdate;
+
+    // Flip vertically onto 2D canvas and return crisp PNG data URL
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const imgData = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        const srcRow = (size - 1 - y) * size * 4;
+        const dstRow = y * size * 4;
+        imgData.data.set(pixels.subarray(srcRow, srcRow + size * 4), dstRow);
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    // Dispose temporary GPU resources cleanly
+    rt.dispose();
+    studio.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.geometry?.dispose?.();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (m && !m.map) m.dispose?.();
+        });
+      }
+    });
+
+    return c.toDataURL('image/png');
   }
 
   closeBook() {
@@ -2573,6 +2895,20 @@ export class MysteryEngine {
     if (this.reloadTimer > 0) {
       this.reloadTimer = Math.max(0, this.reloadTimer - dt);
       if (this.reloadTimer === 0) this._emit(true);
+    }
+
+    // Continuous full-auto fire for M249 LMG when holding F, HUD Fire, or left mouse
+    if (
+      this.equippedWeaponId === 'machine_gun' &&
+      !this.activeVehicle &&
+      this.state === M_STATES.PLAYING &&
+      this.fireCooldown <= 0 &&
+      this.reloadTimer <= 0
+    ) {
+      const ptrAuto = this._ptrFireHeld && this._dragDist < 10 && performance.now() - this._ptrDownAt > 110;
+      if (this.firingHeld || this._keyFireHeld || ptrAuto) {
+        this.fireWeapon();
+      }
     }
 
     if (this.state === M_STATES.PLAYING) {
@@ -2760,25 +3096,33 @@ export class MysteryEngine {
           color: rv.color,
         })),
       },
-      armory: this.equippedWeaponId
-        ? {
-            weaponId: this.equippedWeaponId,
-            weaponName: ARMORY_WEAPONS[this.equippedWeaponId]?.name || '',
-            shortName: ARMORY_WEAPONS[this.equippedWeaponId]?.shortName || '',
-            ammo: this.ammo,
-            maxAmmo: this.maxAmmo,
-            reloading: this.reloadTimer > 0,
-            balloonsPopped: this.balloonsPopped,
-          }
-        : {
-            weaponId: null,
-            weaponName: '',
-            shortName: '',
-            ammo: 0,
-            maxAmmo: 0,
-            reloading: false,
-            balloonsPopped: this.balloonsPopped,
-          },
+      armory: (() => {
+        const prog = getRangeProgress(this.balloonsPopped);
+        const pal = WARDROBE_PALETTES.find((p) => p.id === this.wardrobe.paletteId) || WARDROBE_PALETTES[0];
+        const acc = this.shotsFired > 0
+          ? Math.min(100, Math.round((this.balloonsPopped / this.shotsFired) * 100))
+          : 100;
+        const eqSpec = this.equippedWeaponId ? ARMORY_WEAPONS[this.equippedWeaponId] : null;
+        return {
+          weaponId: this.equippedWeaponId || null,
+          weaponName: eqSpec?.name || '',
+          shortName: eqSpec?.shortName || '',
+          fullAuto: Boolean(eqSpec?.fullAuto),
+          ammo: eqSpec ? this.ammo : 0,
+          maxAmmo: eqSpec ? this.maxAmmo : 0,
+          reloading: eqSpec ? this.reloadTimer > 0 : false,
+          aiming: eqSpec ? this.aiming : false,
+          balloonsPopped: this.balloonsPopped,
+          shotsFired: this.shotsFired,
+          accuracyPct: acc,
+          tier: prog.tier,
+          nextMilestone: prog.nextMilestone,
+          nextLabel: prog.nextLabel,
+          unlockedCard: prog.unlockedCard,
+          prizeWeaponId: eqSpec ? eqSpec.id : this.lastPrizeWeaponId || 'machine_gun',
+          outfitLabel: pal.label,
+        };
+      })(),
       activeBook: this.activeBook,
       cupcakesCollected: this.cupcakesCollected,
       toast: this.toast,
@@ -2799,6 +3143,7 @@ export class MysteryEngine {
     this.canvas.removeEventListener('pointerdown', this._onPtrDown);
     window.removeEventListener('pointermove', this._onPtrMove);
     window.removeEventListener('pointerup', this._onPtrUp);
+    this.canvas.removeEventListener('contextmenu', this._onContextMenu);
     this.canvas.removeEventListener('wheel', this._onWheel);
     this.audio.dispose();
     this.venue.dispose();

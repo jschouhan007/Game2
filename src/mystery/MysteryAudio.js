@@ -615,8 +615,18 @@ export class MysteryAudio {
     const ctx = this.base.ctx;
     if (!ctx || this._muted) return;
     const now = ctx.currentTime;
-    const v = (kind === 'bolt_rifle' ? 0.16 : kind === 'lever_rifle' ? 0.13 : 0.11) * this._vols.master * this._vols.sfx;
-    const dur = kind === 'bolt_rifle' ? 0.28 : 0.18;
+    const profile = {
+      bolt_rifle:      { v: 0.16,  dur: 0.28, cut: 2800, f0: 140 },
+      lever_rifle:     { v: 0.13,  dur: 0.20, cut: 2300, f0: 170 },
+      machine_gun:     { v: 0.125, dur: 0.115, cut: 3150, f0: 175 },
+      revolver:        { v: 0.115, dur: 0.18, cut: 2100, f0: 195 },
+      snub_revolver:   { v: 0.125, dur: 0.16, cut: 2500, f0: 215 },
+      semi_pistol:     { v: 0.10,  dur: 0.13, cut: 2900, f0: 245 },
+      derringer:       { v: 0.095, dur: 0.12, cut: 3100, f0: 270 },
+      target_revolver: { v: 0.075, dur: 0.11, cut: 3400, f0: 320 },
+    }[kind] || { v: 0.11, dur: 0.18, cut: 2100, f0: 195 };
+    const v = profile.v * this._vols.master * this._vols.sfx;
+    const dur = profile.dur;
     const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
@@ -627,7 +637,7 @@ export class MysteryAudio {
     src.buffer = buf;
     const flt = ctx.createBiquadFilter();
     flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(kind === 'bolt_rifle' ? 2800 : 2100, now);
+    flt.frequency.setValueAtTime(profile.cut, now);
     flt.frequency.exponentialRampToValueAtTime(280, now + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(v, now);
@@ -639,7 +649,7 @@ export class MysteryAudio {
     const punch = ctx.createOscillator();
     const pg = ctx.createGain();
     punch.type = 'triangle';
-    punch.frequency.setValueAtTime(kind === 'bolt_rifle' ? 140 : 195, now);
+    punch.frequency.setValueAtTime(profile.f0, now);
     punch.frequency.exponentialRampToValueAtTime(42, now + 0.11);
     pg.gain.setValueAtTime(v * 0.9, now);
     pg.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
@@ -729,6 +739,25 @@ export class MysteryAudio {
       osc.connect(g).connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.58);
+    });
+  }
+
+  playPrizeFanfare() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const v = 0.085 * this._vols.master * this._vols.sfx;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.068);
+      g.gain.setValueAtTime(0.0006, now + i * 0.068);
+      g.gain.linearRampToValueAtTime(v, now + i * 0.068 + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + i * 0.068 + 0.62);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + i * 0.068);
+      osc.stop(now + i * 0.068 + 0.66);
     });
   }
 

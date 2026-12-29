@@ -112,6 +112,10 @@ export function App() {
       spawnSupercarAtTrack: () => engineRef.current?.spawnSupercarAtTrack(),
       resetVehicleOnTrack: () => engineRef.current?.resetVehicleOnTrack(),
       fireWeapon: () => engineRef.current?.fireWeapon(),
+      setFiringHeld: (on: boolean) => engineRef.current?.setFiringHeld(on),
+      captureRangePortraitDataUrl: (weaponId?: string) =>
+        engineRef.current?.captureRangePortraitDataUrl(weaponId) ?? '',
+      toggleAim: () => engineRef.current?.toggleAim(),
       reloadWeapon: () => engineRef.current?.reloadWeapon(),
       holsterWeapon: () => engineRef.current?.holsterWeapon(),
       closeBook: () => engineRef.current?.closeBook(),
