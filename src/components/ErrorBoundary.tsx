@@ -23,16 +23,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#231730] p-6 text-[#fff6ed]">
-          <div className="max-w-md rounded-2xl border border-[#f5b951]/50 bg-[#321f45] p-6 text-center shadow-2xl">
-            <h1 className="font-display text-xl font-bold text-[#ffd166]">3D Preview Unavailable</h1>
-            <p className="mt-2 text-sm text-[#fbd2e1]/90">{this.state.message}</p>
-            <p className="mt-2 text-xs text-[#fff6ed]/70">
-              Try reloading, enabling hardware acceleration, or switching to a WebGL2 browser.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#efe6d5] p-6 text-[#1e242b]">
+          <div className="max-w-md border border-[#b8893a]/55 bg-[#fffdf9] p-6 text-center shadow-2xl">
+            <h1 className="font-display text-xl font-bold text-[#a8323e]">3D Preview Unavailable</h1>
+            <p className="mt-2 text-sm text-[#1e242b]">{this.state.message}</p>
+            <p className="mt-2 text-xs text-[#5d646b]">
+              Try reloading once, enabling hardware acceleration, or switching to a WebGL2 browser.
             </p>
             <button
               onClick={() => window.location.reload()}
-              className="mt-5 cursor-pointer rounded-full bg-[#e36da1] px-5 py-2 text-sm font-bold text-white transition hover:bg-[#d4578e]"
+              className="mt-5 cursor-pointer bg-[#a8323e] px-5 py-2 text-sm font-semibold text-[#faf6ee] transition hover:bg-[#8d2833]"
             >
               Reload Preview
             </button>

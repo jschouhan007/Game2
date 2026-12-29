@@ -39,8 +39,10 @@ import {
   Megaphone,
   X,
   Trash2,
+  Music,
 } from 'lucide-react';
-import { GAME_STATES, STORY_CONFIG } from '../config/storyConfig.js';
+import { GAME_STATES, STORY_CONFIG, GUIDE_AVATAR_SRC } from '../config/storyConfig.js';
+import { CityMiniGame } from './CityMiniGame.jsx';
 
 const JACKET_SWATCHES = [
   { label: 'Crimson', hex: '#a8213e' },
@@ -162,81 +164,185 @@ function NPCPortraitBadge({ speaker }) {
   );
 }
 
-function CityMinimap({ minimap, city }) {
+function formatClock(hours = 9) {
+  const h = Math.floor(((hours % 24) + 24) % 24);
+  const m = Math.floor((hours - Math.floor(hours)) * 60);
+  const hh = String(h).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function CityMinimap({ minimap, city, onFastTravel, onOpenCities }) {
+  const [expanded, setExpanded] = useState(false);
   if (!minimap) return null;
   const { px, pz, pyaw, townR, stationPos, cow, chests = [], gifts = [], notes = [], landmarks = [] } = minimap;
-  const size = 112;
+  const size = expanded ? 148 : 118;
   const center = size / 2;
   const mapR = townR + 8;
   const toXY = (wx, wz) => ({
-    x: center + (wx / mapR) * (center - 9),
-    y: center + (wz / mapR) * (center - 9),
+    x: center + (wx / mapR) * (center - 10),
+    y: center + (wz / mapR) * (center - 10),
   });
   const me = toXY(px, pz);
   const arrowDeg = 180 - (pyaw * 180) / Math.PI;
+  const visitedList = landmarks.filter((l) => l.visited);
+
+  const renderIcon = (lm, i) => {
+    const pt = toXY(lm.x, lm.z);
+    const kind = lm.icon || (lm.isWorship ? 'worship' : 'heritage');
+    const fill =
+      kind === 'worship' ? '#f59e0b' :
+      kind === 'food' ? '#fb7185' :
+      kind === 'park' ? '#4ade80' :
+      kind === 'home' ? '#7dd3fc' : '#e2e8f0';
+    const clickable = lm.visited && onFastTravel;
+    return (
+      <g
+        key={`lm-${i}`}
+        onClick={(e) => {
+          if (!clickable) return;
+          e.stopPropagation();
+          onFastTravel(lm.idx);
+        }}
+        style={{ cursor: clickable ? 'pointer' : 'default' }}
+      >
+        <title>{lm.visited ? `Fast travel: ${lm.name}` : `${lm.name} (visit to unlock)`}</title>
+        {lm.visited && (
+          <circle cx={pt.x} cy={pt.y} r={expanded ? 6.6 : 5.4} fill="none" stroke="#34d399" strokeWidth="1.1" />
+        )}
+        {kind === 'worship' ? (
+          <polygon points={`${pt.x},${pt.y - 4.2} ${pt.x + 3.8},${pt.y + 3} ${pt.x - 3.8},${pt.y + 3}`} fill={fill} stroke="#1f1612" strokeWidth="0.7" />
+        ) : kind === 'food' ? (
+          <circle cx={pt.x} cy={pt.y} r="3.4" fill={fill} stroke="#1f1612" strokeWidth="0.7" />
+        ) : kind === 'home' ? (
+          <polygon points={`${pt.x},${pt.y - 3.8} ${pt.x + 3.6},${pt.y - 0.5} ${pt.x + 2.8},${pt.y + 3.4} ${pt.x - 2.8},${pt.y + 3.4} ${pt.x - 3.6},${pt.y - 0.5}`} fill={fill} stroke="#1f1612" strokeWidth="0.6" />
+        ) : (
+          <rect x={pt.x - 3.1} y={pt.y - 3.1} width="6.2" height="6.2" rx="1.2" fill={fill} stroke="#1f1612" strokeWidth="0.6" />
+        )}
+      </g>
+    );
+  };
 
   return (
-    <div
-      className="relative rounded-full bg-[#131822]/90 border-2 border-[#c8a354]/75 shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden shrink-0 hidden sm:block"
-      style={{ width: `${size}px`, height: `${size}px` }}
-      title={`${city?.name || 'Town'} Radar`}
-    >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        {/* Outer town ring road */}
-        <circle cx={center} cy={center} r={center - 11} fill="none" stroke="#c8a354" strokeOpacity="0.28" strokeWidth="1.4" strokeDasharray="3 3" />
-        {/* Inner garden plaza */}
-        <circle cx={center} cy={center} r={10} fill="#214d3d" stroke="#c8a354" strokeOpacity="0.45" strokeWidth="1" />
-        <circle cx={center} cy={center} r={3.5} fill="#60a5fa" opacity="0.8" />
-
-        {/* Landmarks */}
-        {landmarks.map((lm, i) => {
-          const pt = toXY(lm.x, lm.z);
-          const color =
-            lm.type?.includes('temple') ? '#f59e0b' :
-            lm.type === 'sarovar' ? '#38bdf8' :
-            lm.type === 'childrens_park' ? '#4ade80' : '#cbd5e1';
-          return <rect key={`lm-${i}`} x={pt.x - 2.6} y={pt.y - 2.6} width="5.2" height="5.2" rx="1" fill={color} opacity="0.88" />;
-        })}
-
-        {/* Station / Bus stand pin */}
-        {stationPos && (() => {
-          const st = toXY(stationPos.x, stationPos.z);
-          return <rect x={st.x - 3.5} y={st.y - 3.5} width="7" height="7" rx="1.5" fill="#e11d48" stroke="#fff7ed" strokeWidth="1" />;
-        })()}
-
-        {/* Unopened Chests (gold diamonds) */}
-        {chests.map((c, i) => {
-          const pt = toXY(c.x, c.z);
-          return <polygon key={`ch-${i}`} points={`${pt.x},${pt.y - 3.2} ${pt.x + 3.2},${pt.y} ${pt.x},${pt.y + 3.2} ${pt.x - 3.2},${pt.y}`} fill="#fbbf24" stroke="#451a03" strokeWidth="0.6" />;
-        })}
-
-        {/* Unvisited Gift Shops (pink dots) */}
-        {gifts.map((g, i) => {
-          const pt = toXY(g.x, g.z);
-          return <circle key={`gf-${i}`} cx={pt.x} cy={pt.y} r="3" fill="#f472b6" stroke="#831843" strokeWidth="0.7" />;
-        })}
-
-        {/* Uncollected Sticky Notes (yellow dots) */}
-        {notes.map((n, i) => {
-          const pt = toXY(n.x, n.z);
-          return <circle key={`nt-${i}`} cx={pt.x} cy={pt.y} r="2.2" fill="#fef08a" />;
-        })}
-
-        {/* Cow */}
-        {cow && (() => {
-          const cw = toXY(cow.x, cow.z);
-          return <circle cx={cw.x} cy={cw.y} r="2.6" fill="#fffaf2" stroke="#dc2626" strokeWidth="1.2" />;
-        })()}
-
-        {/* Player heading arrow */}
-        <g transform={`translate(${me.x}, ${me.y}) rotate(${arrowDeg})`}>
-          <polygon points="0,-6 4.4,4.2 0,2.2 -4.4,4.2" fill="#34d399" stroke="#ffffff" strokeWidth="1" />
-        </g>
-      </svg>
-      <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[8px] font-bold text-[#e6cb8a]/90 leading-none pointer-events-none">N</span>
-      <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[8px] font-bold text-white/60 leading-none pointer-events-none truncate max-w-[74px]">
-        {city?.name}
-      </span>
+    <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0 hidden sm:flex">
+      <div
+        className="relative rounded-full bg-[#141923] border-2 border-[#c8a354]/80 shadow-[0_10px_28px_rgba(0,0,0,0.55)] overflow-hidden"
+        style={{ width: `${size}px`, height: `${size}px` }}
+        title="Click visited green-ringed landmark icons to fast travel"
+      >
+        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          {city?.id === 'betma' ? (
+            <>
+              <rect x={8} y={center - 3} width={size - 16} height={6} fill="#6b645c" opacity="0.65" />
+              <rect x={center - 2} y={center - 14} width={4} height={center + 4} fill="#b59d7a" opacity="0.72" />
+              <rect x={toXY(40, -85).x} y={toXY(40, -85).y} width={toXY(90, -45).x - toXY(40, -85).x} height={toXY(90, -45).y - toXY(40, -85).y} rx="2" fill="#1e8fa8" opacity="0.65" />
+            </>
+          ) : city?.id === 'indore' ? (
+            <>
+              <rect x={8} y={toXY(0, -78).y} width={size - 16} height={Math.max(4, toXY(0, -62).y - toXY(0, -78).y)} fill="#1b8ca8" opacity="0.7" />
+              <rect x={8} y={center - 2.6} width={size - 16} height={5.2} fill="#6b645c" opacity="0.68" />
+              <rect x={center - 2.2} y={8} width={4.4} height={size - 16} fill="#6b645c" opacity="0.68" />
+              <rect x={toXY(-90, 110).x} y={toXY(-90, 110).y} width={toXY(-30, 150).x - toXY(-90, 110).x} height={toXY(-30, 150).y - toXY(-90, 110).y} rx="2" fill="#1b8ca8" opacity="0.68" />
+            </>
+          ) : city?.id === 'khandwa' ? (
+            <>
+              <rect x={toXY(25, -142).x} y={toXY(25, -142).y} width={Math.max(8, toXY(95, -118).x - toXY(25, -142).x)} height={Math.max(4, toXY(95, -118).y - toXY(25, -142).y)} rx="2" fill="#1b8ca8" opacity="0.7" />
+              <rect x={toXY(120, 98).x} y={toXY(120, 98).y} width={Math.max(8, size - toXY(120, 98).x)} height={Math.max(8, size - toXY(120, 98).y)} rx="4" fill="#1b8ca8" opacity="0.62" />
+              <rect x={toXY(-94, 0).x} y={center - 2.4} width={toXY(94, 0).x - toXY(-94, 0).x} height={4.8} fill="#7d6e58" opacity="0.78" />
+              <rect x={center - 2.4} y={toXY(0, -94).y} width={4.8} height={toXY(0, 94).y - toXY(0, -94).y} fill="#7d6e58" opacity="0.78" />
+              <circle cx={center} cy={center} r={Math.max(5.5, (16 / 150) * (size / 2 - 10))} fill="#5b534a" stroke="#e6c88a" strokeWidth="1.2" />
+              {[[105, 0], [-105, 0], [0, 105], [0, -105]].map(([kx, kz], i) => {
+                const pt = toXY(kx, kz);
+                return <rect key={`kd-${i}`} x={pt.x - 4.2} y={pt.y - 4.2} width={8.4} height={8.4} rx="1.2" fill="#1e8fa8" stroke="#d8be9a" strokeWidth="1" />;
+              })}
+            </>
+          ) : city?.id === 'jalandhar' ? (
+            <>
+              <rect x={toXY(-105, -115).x} y={toXY(-105, -115).y} width={Math.max(8, toXY(-35, -45).x - toXY(-105, -115).x)} height={Math.max(8, toXY(-35, -45).y - toXY(-105, -115).y)} rx="3" fill="#1b8ca8" opacity="0.72" stroke="#d8be9a" strokeWidth="0.9" />
+              <rect x={toXY(-150, -82).x} y={toXY(-150, -82).y} width={Math.max(5, toXY(-130, -64).x - toXY(-150, -82).x)} height={Math.max(4, toXY(-130, -64).y - toXY(-150, -82).y)} rx="1.5" fill="#1b8ca8" opacity="0.68" />
+              <rect x={toXY(-116, 138).x} y={toXY(-116, 138).y} width={Math.max(6, toXY(-88, 156).x - toXY(-116, 138).x)} height={Math.max(4, toXY(-88, 156).y - toXY(-116, 138).y)} rx="1.5" fill="#1b8ca8" opacity="0.68" />
+              <rect x={8} y={center - 2.6} width={size - 16} height={5.2} fill="#6b645c" opacity="0.74" />
+              <rect x={center - 2.2} y={8} width={4.4} height={size - 16} fill="#6b645c" opacity="0.74" />
+              <polygon points={`${size - 9},${center} ${size - 15},${center - 3.6} ${size - 15},${center + 3.6}`} fill="#fbbf24" stroke="#451a03" strokeWidth="0.6" />
+            </>
+          ) : city?.id === 'eastwood' ? (
+            <>
+              <rect x={toXY(60, -138).x} y={toXY(60, -138).y} width={Math.max(12, toXY(130, -120).x - toXY(60, -138).x)} height={Math.max(5, toXY(130, -120).y - toXY(60, -138).y)} rx="2" fill="#eab308" opacity="0.62" />
+              <rect x={toXY(-45, -125).x} y={toXY(-45, -125).y} width={Math.max(14, toXY(45, -75).x - toXY(-45, -125).x)} height={Math.max(10, toXY(45, -75).y - toXY(-45, -125).y)} rx="3" fill="#215e3a" opacity="0.72" />
+              <rect x={toXY(-110, 55).x} y={toXY(-110, 55).y} width={Math.max(14, toXY(-30, 85).x - toXY(-110, 55).x)} height={Math.max(7, toXY(-30, 85).y - toXY(-110, 55).y)} rx="2" fill="#3f4654" opacity="0.75" />
+              <ellipse cx={toXY(-70, 0).x} cy={toXY(-70, 0).y} rx={Math.max(6, Math.abs(toXY(-48, 0).x - toXY(-70, 0).x))} ry={Math.max(5, Math.abs(toXY(-70, 16).y - toXY(-70, 0).y))} fill="#214d3d" stroke="#facc15" strokeWidth="1.0" strokeDasharray="2 1.5" />
+              <rect x={8} y={toXY(0, 92).y} width={size - 16} height={Math.max(4, toXY(0, 108).y - toXY(0, 92).y)} fill="#4f5663" opacity="0.82" />
+              <rect x={toXY(-9, -60).x} y={toXY(-9, -60).y} width={Math.max(5, toXY(9, 70).x - toXY(-9, -60).x)} height={Math.max(16, toXY(9, 70).y - toXY(-9, -60).y)} rx="1.5" fill="#d8c8ab" opacity="0.78" />
+              <circle cx={toXY(0, -10).x} cy={toXY(0, -10).y} r={3.6} fill="#38bdf8" stroke="#ffffff" strokeWidth="0.7" />
+              <rect x={toXY(-12, 73).x} y={toXY(-12, 73).y} width={Math.max(6, toXY(12, 77).x - toXY(-12, 73).x)} height={3} fill="#fbbf24" />
+            </>
+          ) : (
+            <>
+              <circle cx={center} cy={center} r={center - 11} fill="none" stroke="#c8a354" strokeOpacity="0.28" strokeWidth="1.4" strokeDasharray="3 3" />
+              <circle cx={center} cy={center} r={10} fill="#214d3d" stroke="#c8a354" strokeOpacity="0.45" strokeWidth="1" />
+              {city?.id !== 'test_town' && <circle cx={center} cy={center} r={3.5} fill="#60a5fa" opacity="0.8" />}
+            </>
+          )}
+          {landmarks.map(renderIcon)}
+          {stationPos && (() => {
+            const st = toXY(stationPos.x, stationPos.z);
+            return <rect x={st.x - 3.6} y={st.y - 3.6} width="7.2" height="7.2" rx="1.5" fill="#e11d48" stroke="#fff7ed" strokeWidth="1" />;
+          })()}
+          {chests.map((c, i) => {
+            const pt = toXY(c.x, c.z);
+            return <polygon key={`ch-${i}`} points={`${pt.x},${pt.y - 3.2} ${pt.x + 3.2},${pt.y} ${pt.x},${pt.y + 3.2} ${pt.x - 3.2},${pt.y}`} fill="#fbbf24" stroke="#451a03" strokeWidth="0.6" />;
+          })}
+          {gifts.map((g, i) => {
+            const pt = toXY(g.x, g.z);
+            return <circle key={`gf-${i}`} cx={pt.x} cy={pt.y} r="3" fill="#f472b6" stroke="#831843" strokeWidth="0.7" />;
+          })}
+          {notes.map((n, i) => {
+            const pt = toXY(n.x, n.z);
+            return <circle key={`nt-${i}`} cx={pt.x} cy={pt.y} r="2.2" fill="#fef08a" />;
+          })}
+          {cow && (() => {
+            const cw = toXY(cow.x, cow.z);
+            return <circle cx={cw.x} cy={cw.y} r="2.6" fill="#fffaf2" stroke="#dc2626" strokeWidth="1.2" />;
+          })()}
+          <g transform={`translate(${me.x}, ${me.y}) rotate(${arrowDeg})`}>
+            <polygon points="0,-6 4.4,4.2 0,2.2 -4.4,4.2" fill="#34d399" stroke="#ffffff" strokeWidth="1" />
+          </g>
+        </svg>
+        <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[8px] font-bold text-[#e6cb8a] leading-none pointer-events-none">N</span>
+        <span className="absolute bottom-1 left-1/2 -translate-x-1/2 text-[8px] font-bold text-white/75 leading-none pointer-events-none truncate max-w-[82px]">
+          {city?.name}
+        </span>
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          onClick={() => setExpanded((v) => !v)}
+          className="px-2 py-1 rounded-md bg-[#141923] border border-[#c8a354]/45 text-[10px] font-semibold text-[#f3dfb0] hover:bg-[#232b3a] cursor-pointer"
+        >
+          {expanded ? 'Collapse' : `Map (${visitedList.length})`}
+        </button>
+        {onOpenCities && (
+          <button
+            onClick={onOpenCities}
+            className="px-2 py-1 rounded-md bg-[#141923] border border-white/20 text-[10px] font-semibold text-[#e2e8f0] hover:bg-[#232b3a] cursor-pointer"
+          >
+            Travel
+          </button>
+        )}
+      </div>
+      {expanded && visitedList.length > 0 && (
+        <div className="w-44 rounded-lg bg-[#141923] border border-[#c8a354]/50 p-1.5 shadow-xl flex flex-col gap-1 max-h-36 overflow-y-auto">
+          <div className="text-[9px] uppercase tracking-wider text-[#e6cb8a]/80 font-semibold px-1">Fast Travel (Visited)</div>
+          {visitedList.map((lm) => (
+            <button
+              key={`ft-${lm.idx}`}
+              onClick={() => onFastTravel?.(lm.idx)}
+              className="text-left text-[11px] text-[#f7eee0] px-1.5 py-1 rounded hover:bg-[#253244] cursor-pointer truncate"
+            >
+              {lm.name}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -414,7 +520,17 @@ export function HUD({ snapshot, actions }) {
     hasTicket,
     guideLabel,
     boardingStage,
+    isCityArriving = false,
+    arrivalIsBus = false,
+    activeMiniGame = null,
+    templeAartiActive = false,
+    templeAction = 'pray',
+    templePrasadClaimed = false,
+    templeLaddooOffered = false,
+    footballHud = { goals: 0, timer: 45, goalFlash: false },
+    boatHud = { cupcakesCollected: 0, totalCupcakes: 6, reachedIsland: false },
     sarovarMode,
+    benchEat = null,
     templeName,
     activeBuff,
     activeNote,
@@ -434,6 +550,17 @@ export function HUD({ snapshot, actions }) {
     parkRideType = 'merry',
     rideWaveActive = false,
     minimap = null,
+    timeMode = 'auto',
+    dayTimeHours = 9.0,
+    activeApproachSign = null,
+    activeCalmZone = null,
+    photosFound = 0,
+    photosTotal = 5,
+    activeMemoryPhoto = null,
+    guideMessage = null,
+    indoreTransportModal = false,
+    cityQuestState = null,
+    npcChatBubble = null,
     selectedMapCityId,
     cityProgress,
     dashRatio = 0,
@@ -827,6 +954,26 @@ export function HUD({ snapshot, actions }) {
                   <span className="hidden sm:inline">Cities</span>
                 </button>
                 <button
+                  onClick={() => {
+                    const order = ['auto', 'dawn', 'day', 'dusk', 'night'];
+                    const next = order[(order.indexOf(timeMode) + 1) % order.length];
+                    actions.setTimeMode?.(next);
+                  }}
+                  title="Cycle Time of Day (Auto / Dawn / Day / Dusk / Night)"
+                  className="h-9 px-2.5 rounded-xl bg-[#16141e] border border-[#d4a94c]/35 text-[#f2dfb0] hover:bg-[#272336] cursor-pointer text-[11px] font-semibold flex items-center gap-1.5 shadow-lg tabular-nums"
+                >
+                  {timeMode === 'dusk' ? <Sunset className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                  <span className="uppercase">{timeMode}</span>
+                  <span className="text-white/55 hidden md:inline">{formatClock(dayTimeHours)}</span>
+                </button>
+                <button
+                  onClick={() => actions.travelToCity?.(city?.id === 'test_town' ? 'betma' : 'test_town')}
+                  title={city?.id === 'test_town' ? 'Return to Betma' : 'Preview Test Town (Shared Building Kit)'}
+                  className="h-9 px-2.5 rounded-xl bg-[#1b2b34] border border-[#6cb8c4]/45 text-[#d9f3f7] hover:bg-[#253c48] cursor-pointer text-[11px] font-semibold shadow-lg hidden md:flex items-center"
+                >
+                  {city?.id === 'test_town' ? 'Exit Test Town' : 'Test Town'}
+                </button>
+                <button
                   onClick={actions.toggleMute}
                   title="Mute / Unmute"
                   className="w-9 h-9 rounded-xl bg-[#16141e]/88 border border-white/15 text-[#f5ede0] hover:bg-[#272336] cursor-pointer flex items-center justify-center shadow-lg"
@@ -842,10 +989,50 @@ export function HUD({ snapshot, actions }) {
                 </button>
               </div>
               {settings.showMinimap !== false && !activePanel && !activeNote && (
-                <CityMinimap minimap={minimap} city={city} />
+                <CityMinimap
+                  minimap={minimap}
+                  city={city}
+                  onFastTravel={actions.fastTravelToLandmark}
+                  onOpenCities={actions.toggleMapPeek}
+                />
               )}
             </div>
           </div>
+
+          {/* Calm Sacred Precinct Sign */}
+          {activeCalmZone && !activePanel && !activeNote && (
+            <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none bg-[#231d16] border border-[#e3c278]/65 px-4 py-1.5 rounded-lg shadow-xl text-center">
+              <div className="text-[11px] font-semibold text-[#f5e3b8] tracking-wide">
+                {activeCalmZone.name} · Calm Sacred Precinct
+              </div>
+            </div>
+          )}
+
+          {/* Landmark Approach Sign (name + 1 short fact) */}
+          {activeApproachSign && !activePanel && !activeNote && (
+            <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-md w-[88vw] sm:w-auto bg-[#1b1713] border border-[#d4a94c]/55 px-4 py-2.5 rounded-lg shadow-2xl text-center">
+              <div className="font-display text-sm font-bold text-[#f7e7c1] tracking-wide">
+                {activeApproachSign.name}
+              </div>
+              {activeApproachSign.fact && (
+                <div className="mt-0.5 text-xs text-[#e8decb]/90">
+                  {activeApproachSign.fact}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tapped Walking NPC 1-Line Speech Bubble */}
+          {npcChatBubble && !activePanel && !activeNote && (
+            <div className="absolute bottom-40 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-sm w-[86vw] sm:w-auto bg-[#fbf5e8] border border-[#7c5832] text-[#241911] px-4 py-2.5 rounded-lg shadow-2xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#7c5832]">
+                {npcChatBubble.name} · {npcChatBubble.role}
+              </div>
+              <div className="mt-0.5 text-xs sm:text-sm font-medium leading-snug">
+                {npcChatBubble.text}
+              </div>
+            </div>
+          )}
 
           {/* Redesigned Tactile Bottom Controller Cluster */}
           <div className="flex items-end justify-between px-4 pb-4 sm:px-6 sm:pb-5">
@@ -1319,32 +1506,45 @@ export function HUD({ snapshot, actions }) {
       {/* 5. CHARACTER DIALOGUE MODAL */}
       {state === GAME_STATES.DIALOGUE && dialogue && (
         <div className="pointer-events-auto absolute inset-x-0 bottom-4 px-4 flex justify-center">
-          <div className="w-full max-w-2xl bg-[#1e1428]/96 border-2 border-[#d4a34a]/70 rounded-xl p-4 sm:p-5 text-[#fff6ed] shadow-2xl flex gap-4 items-center animate-pop-in">
-            <NPCPortraitBadge speaker={dialogue.lines[dialogue.index]?.speaker || dialogue.npcName} />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-display font-bold text-[#e6cb8a] text-base sm:text-lg">
-                  {dialogue.lines[dialogue.index]?.speaker}
-                </span>
-                <span className="text-[11px] text-white/50">
-                  {dialogue.index + 1} / {dialogue.lines.length}
-                </span>
+          <div className="w-full max-w-2xl bg-[#1e1428]/96 border-2 border-[#d4a34a]/70 rounded-xl p-4 sm:p-5 text-[#fff6ed] shadow-2xl flex flex-col gap-3 animate-pop-in">
+            <div className="flex gap-4 items-center">
+              <NPCPortraitBadge speaker={dialogue.lines[dialogue.index]?.speaker || dialogue.npcName} />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display font-bold text-[#e6cb8a] text-base sm:text-lg">
+                    {dialogue.lines[dialogue.index]?.speaker}
+                  </span>
+                  <span className="text-[11px] text-white/50">
+                    {dialogue.index + 1} / {dialogue.lines.length}
+                  </span>
+                </div>
+                <p className="text-sm sm:text-base mt-1 leading-snug text-[#fff7ec]">
+                  <TypewriterText
+                    key={`${dialogue.npcName}_${dialogue.index}`}
+                    text={dialogue.lines[dialogue.index]?.text || ''}
+                    onBlip={actions.playDialogueBlip}
+                    pitch={resolvePortrait(dialogue.lines[dialogue.index]?.speaker || dialogue.npcName).pitch}
+                  />
+                </p>
               </div>
-              <p className="text-sm sm:text-base mt-1 leading-snug text-[#fff7ec]">
-                <TypewriterText
-                  key={`${dialogue.npcName}_${dialogue.index}`}
-                  text={dialogue.lines[dialogue.index]?.text || ''}
-                  onBlip={actions.playDialogueBlip}
-                  pitch={resolvePortrait(dialogue.lines[dialogue.index]?.speaker || dialogue.npcName).pitch}
-                />
-              </p>
+              <button
+                onClick={actions.advanceDialogue}
+                className="shrink-0 px-4 py-2.5 rounded-lg bg-[#d9a941] hover:bg-[#e6ba58] text-[#1f1410] font-bold text-sm cursor-pointer"
+              >
+                Next
+              </button>
             </div>
-            <button
-              onClick={actions.advanceDialogue}
-              className="shrink-0 px-4 py-2.5 rounded-lg bg-[#d9a941] hover:bg-[#e6ba58] text-[#1f1410] font-bold text-sm cursor-pointer"
-            >
-              Next
-            </button>
+            {dialogue.isFootballInvite && !dialogue.fromGift && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                <button
+                  onClick={actions.startFootballMatch}
+                  className="px-3.5 py-2 rounded-lg bg-[#1d5b86] hover:bg-[#246fa3] text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
+                >
+                  <Zap className="w-4 h-4 text-[#fde047]" />
+                  Play Football Ground
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1565,7 +1765,7 @@ export function HUD({ snapshot, actions }) {
       {/* 5D. WALK-IN TEMPLE PRAYER & BIRTHDAY AASHIRWAAD OVERLAY */}
       {state === GAME_STATES.TEMPLE_PRAYER && (
         <div className="pointer-events-auto absolute inset-x-0 bottom-5 flex justify-center px-4">
-          <div className="w-full max-w-md bg-[#3d170b]/94 border-2 border-[#e6be5f]/80 rounded-2xl p-4 sm:p-5 text-[#fff6e5] shadow-[0_24px_55px_rgba(0,0,0,0.65)] text-center animate-pop-in">
+          <div className="w-full max-w-lg bg-[#3d170b]/94 border-2 border-[#e6be5f]/80 rounded-2xl p-4 sm:p-5 text-[#fff6e5] shadow-[0_24px_55px_rgba(0,0,0,0.65)] text-center animate-pop-in">
             <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.22em] text-[#f3cf75] font-bold">
               <Sparkles className="w-4 h-4" />
               <span>{templeName || 'Sacred Mandir'} · Aashirwaad</span>
@@ -1574,28 +1774,188 @@ export function HUD({ snapshot, actions }) {
               Birthday Blessings for Jeetu
             </h3>
             <p className="text-xs sm:text-sm text-[#f7ead0]/90 mt-1 leading-relaxed">
-              {templeName?.toLowerCase().includes('radha')
+              {templeName?.toLowerCase().includes('mahadev') || templeName?.toLowerCase().includes('kundeshwar')
+                ? '“Har Har Mahadev! Happy Birthday, Jeetu! May Lord Shiva bless you with fearless strength, serene calm, good health, and joyful journeys ahead.”'
+                : templeName?.toLowerCase().includes('radha')
                 ? '“Happy Birthday, Jeetu! May Shri Radha & Krishna bless you with boundless joy, peace, warmth, and laughter every single day.”'
                 : '“Happy Birthday, Jeetu! May your path ahead always shine with peace, love, health, and beautiful adventures.”'}
             </p>
-            <div className="flex items-center gap-2.5 mt-4">
+            {templePrasadClaimed && (
+              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#e6be5f]/20 border border-[#e6be5f]/50 px-3 py-0.5 text-[11px] font-semibold text-[#fde68a]">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Prasad added to Jeetu’s backpack
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 mt-4">
+              <button
+                onClick={actions.waveTempleAarti}
+                className={`flex-1 min-w-[125px] px-3 py-2.5 rounded-xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow transition ${
+                  templeAartiActive || templeAction === 'aarti'
+                    ? 'bg-[#c2410c] border-[#fde047] text-[#fef9c3]'
+                    : 'bg-[#b45309] hover:bg-[#d97706] border-[#f3cf75]/75 text-[#fff7ed]'
+                }`}
+              >
+                <Flame className="w-4 h-4 text-[#fde047]" />
+                {templeAartiActive ? 'Aarti…' : templePrasadClaimed ? 'Aarti Again' : 'Wave Aarti'}
+              </button>
+              <button
+                onClick={actions.offerTempleLaddoos}
+                className={`flex-1 min-w-[125px] px-3 py-2.5 rounded-xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow transition ${
+                  templeAction === 'laddoo'
+                    ? 'bg-[#ea580c] border-[#fde047] text-[#fffbeb]'
+                    : 'bg-[#9a3412] hover:bg-[#c2410c] border-[#f3cf75]/65 text-[#fef3c7]'
+                }`}
+              >
+                <Gift className="w-4 h-4 text-[#fde047]" />
+                {templeAction === 'laddoo' ? 'Offering…' : templeLaddooOffered ? 'Offer Again' : 'Offer Laddoos'}
+              </button>
               <button
                 onClick={actions.ringActiveTempleBell}
-                className="px-4 py-2.5 rounded-xl bg-[#7c2d12] hover:bg-[#9a3412] border border-[#f3cf75]/55 text-[#fef3c7] font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                className={`px-3 py-2.5 rounded-xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow transition ${
+                  templeAction === 'bell'
+                    ? 'bg-[#b45309] border-[#fde047] text-[#fef9c3]'
+                    : 'bg-[#7c2d12] hover:bg-[#9a3412] border-[#f3cf75]/55 text-[#fef3c7]'
+                }`}
               >
                 <Bell className="w-4 h-4 text-[#f3cf75]" />
-                Ring Bell
+                Bell
               </button>
               <button
                 onClick={actions.leaveSpecialScene}
-                className="flex-1 py-2.5 rounded-xl bg-gradient-to-b from-[#e8bf60] to-[#c49234] hover:from-[#f0cf7b] text-[#1f140d] font-display font-bold text-base flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                className="px-3 py-2.5 rounded-xl bg-gradient-to-b from-[#e8bf60] to-[#c49234] hover:from-[#f0cf7b] text-[#1f140d] font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
               >
                 <LogOut className="w-4 h-4" />
-                Leave Temple
+                Leave
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* 5E. STALL BENCH EATING & ENJOYING REACTIONS OVERLAY */}
+      {state === GAME_STATES.BENCH_EAT && benchEat && (
+        <div className="pointer-events-auto absolute inset-x-0 bottom-5 flex justify-center px-4">
+          <div className="w-full max-w-md bg-[#2b1a12]/94 border-2 border-[#e6be5f]/80 rounded-2xl p-4 sm:p-5 text-[#fff6e5] shadow-[0_24px_55px_rgba(0,0,0,0.65)] text-center animate-pop-in">
+            <div className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.2em] text-[#f3cf75] font-bold">
+              <Coffee className="w-4 h-4" />
+              <span>
+                {benchEat.phase === 'walk'
+                  ? `Walking to ${benchEat.benchLabel}…`
+                  : `${benchEat.shopName} · ${benchEat.benchLabel}`}
+              </span>
+            </div>
+            <div className="flex items-center justify-center gap-2 mt-1.5">
+              <h3 className="font-display text-base sm:text-lg font-bold text-white">
+                {benchEat.dishName}
+              </h3>
+              {benchEat.phase !== 'walk' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#e6be5f]/22 border border-[#e6be5f]/60 px-2.5 py-0.5 text-[11px] font-bold text-[#fde68a]">
+                  <Sparkles className="w-3 h-3" />
+                  {benchEat.reactionMood}
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-[#f7ead0]/95 mt-2 leading-relaxed min-h-[2.5rem]">
+              {benchEat.phase === 'walk'
+                ? 'Carrying the fresh treat carefully to the nearest wooden bench to savor every bite…'
+                : benchEat.reactionText}
+            </p>
+            <div className="text-[11px] text-[#f3cf75]/75 mt-1.5">
+              Drag to orbit · Scroll to zoom in close
+            </div>
+            <div className="flex items-center gap-2 mt-3.5">
+              {benchEat.phase === 'eat' && (
+                <button
+                  onClick={actions.nextBenchReaction}
+                  className="flex-1 px-3 py-2.5 rounded-xl bg-[#9a3412] hover:bg-[#c2410c] border border-[#f3cf75]/65 text-[#fef3c7] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow transition"
+                >
+                  <Heart className="w-4 h-4 text-[#fda4af]" />
+                  {benchEat.dishType === 'lassi' || benchEat.dishType === 'espresso' || benchEat.dishType === 'shake'
+                    ? 'Take Another Sip'
+                    : 'Take Another Bite'}
+                </button>
+              )}
+              <button
+                onClick={actions.finishBenchEat}
+                className="flex-1 px-3 py-2.5 rounded-xl bg-gradient-to-b from-[#e8bf60] to-[#c49234] hover:from-[#f0cf7b] text-[#1f140d] font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Done & Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5D-2. KHANDWA PLAYABLE FOOTBALL GROUND HUD */}
+      {state === GAME_STATES.FOOTBALL_MATCH && (
+        <>
+          <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 bg-[#163022]/94 border-2 border-[#e6be5f]/80 rounded-2xl px-5 py-2.5 text-[#fff6e5] shadow-2xl flex items-center gap-5">
+            <div className="text-center">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#a7f3d0] font-bold">Khandwa Ground</div>
+              <div className="font-display font-bold text-xl text-[#fde047] leading-tight">
+                Goals: {footballHud.goals} / 3
+              </div>
+            </div>
+            <div className="text-xs text-[#e5f5ec]/85 hidden sm:block">
+              Run into the ball to shoot past the keeper!
+            </div>
+            <button
+              onClick={actions.exitFootballMatch}
+              className="px-3.5 py-2 rounded-xl bg-[#d9a941] hover:bg-[#e6ba58] text-[#1f1410] font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Exit Pitch
+            </button>
+          </div>
+          {footballHud.goalFlash && (
+            <div className="pointer-events-none fixed inset-x-0 top-24 flex justify-center">
+              <div className="px-8 py-3 rounded-2xl bg-[#f59e0b] text-[#1f1410] font-display font-black text-3xl tracking-wider shadow-2xl animate-bounce">
+                GOOOAL!
+              </div>
+            </div>
+          )}
+          <div className="pointer-events-auto absolute bottom-5 left-5 sm:hidden">
+            <Joystick360 onChange={actions.setJoystick} />
+          </div>
+        </>
+      )}
+
+      {/* 5D-2B. KHANDWA HANUWANTIYA JETTY BOAT RIDE HUD */}
+      {state === GAME_STATES.BOAT_RIDE && (
+        <>
+          <div className="pointer-events-auto absolute top-4 left-1/2 -translate-x-1/2 bg-[#16202a]/95 border border-[#c8a354]/80 rounded-xl px-5 py-2.5 text-[#fff7e6] shadow-2xl flex items-center gap-5">
+            <div>
+              <div className="text-[11px] text-[#a5d8e6] font-medium">Hanuwantiya Boat Ride</div>
+              <div className="font-display font-bold text-lg text-[#fde047] tabular-nums leading-tight">
+                Cupcakes {boatHud.cupcakesCollected} / {boatHud.totalCupcakes}
+                {boatHud.reachedIsland ? ' · Island Reached' : ''}
+              </div>
+            </div>
+            <div className="text-xs text-[#e2e8f0]/85 hidden sm:block whitespace-nowrap">
+              Steer with WASD · Dock at the island pier
+            </div>
+            <button
+              onClick={actions.exitBoatRide}
+              className="px-4 py-2 rounded-lg bg-[#d9a941] hover:bg-[#e6ba58] text-[#1f1410] font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Return to Jetty
+            </button>
+          </div>
+          <div className="pointer-events-auto absolute bottom-5 left-5 sm:hidden">
+            <Joystick360 onChange={actions.setJoystick} />
+          </div>
+        </>
+      )}
+
+      {/* 5D-3. QUICK 15-SECOND CITY MINI-GAME OVERLAY */}
+      {activeMiniGame && (
+        <CityMiniGame
+          gameId={activeMiniGame}
+          onComplete={actions.completeMiniGame}
+          onClose={actions.closeMiniGame}
+        />
       )}
 
       {/* 5E. HIDDEN CRINKLED YELLOW JAIUU STICKY NOTE */}
@@ -1631,25 +1991,33 @@ export function HUD({ snapshot, actions }) {
           <div className="bg-[#1b2b48]/94 border border-[#e6cb8a]/65 rounded-2xl px-4 py-3 text-[#f7f0e2] shadow-2xl flex flex-wrap items-center justify-center gap-2.5 animate-pop-in">
             <span className="text-xs sm:text-sm font-semibold text-[#f3cf75] flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
-              {parkRideType === 'swing' ? 'Swinging High!' : parkRideType === 'seesaw' ? 'See-Saw Bounce!' : 'Merry-Go-Round!'}
+              {parkRideType === 'toy_train'
+                ? 'All Aboard · Toy Train!'
+                : parkRideType === 'swing'
+                ? 'Swinging High!'
+                : parkRideType === 'seesaw'
+                ? 'See-Saw Bounce!'
+                : 'Merry-Go-Round!'}
             </span>
-            <div className="flex items-center gap-1 border-l border-white/15 pl-2">
-              {[
-                { id: 'merry', label: 'Merry' },
-                { id: 'swing', label: 'Swing' },
-                { id: 'seesaw', label: 'See-Saw' },
-              ].map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => actions.setParkRideType(r.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                    parkRideType === r.id ? 'bg-[#e6cb8a] text-[#1b2b48]' : 'bg-white/10 text-white hover:bg-white/20'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
+            {parkRideType !== 'toy_train' && (
+              <div className="flex items-center gap-1 border-l border-white/15 pl-2">
+                {[
+                  { id: 'merry', label: 'Merry' },
+                  { id: 'swing', label: 'Swing' },
+                  { id: 'seesaw', label: 'See-Saw' },
+                ].map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => actions.setParkRideType(r.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                      parkRideType === r.id ? 'bg-[#e6cb8a] text-[#1b2b48]' : 'bg-white/10 text-white hover:bg-white/20'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               onClick={actions.leaveSpecialScene}
               className="px-4 py-2 rounded-xl bg-[#9e2228] hover:bg-[#b52a31] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -1721,11 +2089,24 @@ export function HUD({ snapshot, actions }) {
       )}
 
       {/* 7. BUS / TRAIN BOARDING CINEMATIC CAPTION */}
-      {state === GAME_STATES.TRAIN_BOARDING && (
+      {state === GAME_STATES.TRAIN_BOARDING && (() => {
+        const showBus = isCityArriving ? arrivalIsBus : isBusCity;
+        const BoardIcon = showBus ? Bus : Train;
+        return (
         <div className="pointer-events-auto absolute bottom-8 left-1/2 -translate-x-1/2 bg-[#1a2838]/96 border border-[#c89a38] text-[#f0dca2] px-5 py-2.5 rounded-xl font-display font-bold text-sm sm:text-base shadow-2xl flex items-center gap-3 flex-wrap justify-center">
-          <TransportIcon className="w-5 h-5 text-[#e6be5f]" />
+          <BoardIcon className="w-5 h-5 text-[#e6be5f]" />
           <span>
-            {boardingStage === 'arriving'
+            {boardingStage === 'city_arriving'
+              ? showBus
+                ? `AC Express Bus arriving at ${city.name} through the trees...`
+                : `BDAY EXP arriving at ${city.name} Jn. through the trees...`
+              : boardingStage === 'city_door_open'
+              ? showBus
+                ? `Bus doors opening at ${city.name}!`
+                : `Coach B1 door opening at ${city.name} Platform 1...`
+              : boardingStage === 'city_walk_out'
+              ? `Jeetu is stepping out into ${city.name}!`
+              : boardingStage === 'arriving'
               ? isBusCity
                 ? 'AC Express Bus pulling into Betma Bus Stand Bay 1...'
                 : `BDAY EXP pulling into ${city.name} Jn. Platform 1...`
@@ -1749,6 +2130,8 @@ export function HUD({ snapshot, actions }) {
                 : isBusCity
                 ? `Cruising past Malwa hills toward ${nextCityObj?.name || 'Indore'}...`
                 : `Scenic ride on BDAY EXP → ${nextCityObj?.name || 'Eastwood Village'}...`
+              : isCityArriving
+              ? `Welcome to ${city.name}!`
               : `Bye ${city.name}! Next Stop: ${nextCityObj?.name || 'Eastwood Village'}`}
           </span>
           {boardingStage === 'window_ride' && (
@@ -1761,7 +2144,8 @@ export function HUD({ snapshot, actions }) {
             </button>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 8. EASTWOOD FINALE — EXCUSE BUBBLES */}
       {state === GAME_STATES.FINALE_EXCUSES && (
@@ -1986,6 +2370,125 @@ export function HUD({ snapshot, actions }) {
               >
                 <RotateCcw className="w-4 h-4" />
                 Play Again
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. PROMPT 7: COMPACT QUEST & PHOTOS PROGRESS CHIP */}
+      {state === GAME_STATES.PLAYING && cityQuestState && (
+        <div className="pointer-events-none absolute top-20 left-3 z-20 flex flex-col gap-1.5 max-w-[230px] sm:max-w-[260px]">
+          <div className="bg-[#141923]/94 border border-[#d9a941]/60 rounded-xl px-3 py-2 text-[#f7f0e2] shadow-lg">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#f3cf75]">
+              <span className="truncate">{cityQuestState.title}</span>
+              <span className="shrink-0">{cityQuestState.doneCount}/{cityQuestState.totalCount}</span>
+            </div>
+            <div className="mt-1 space-y-0.5">
+              {cityQuestState.steps.map((st) => (
+                <div
+                  key={st.id}
+                  className={`text-[10px] leading-tight flex items-center gap-1.5 ${
+                    st.done ? 'text-emerald-300 line-through opacity-80' : 'text-[#e8decb]'
+                  }`}
+                >
+                  <CheckCircle2 className={`w-3 h-3 shrink-0 ${st.done ? 'text-emerald-400' : 'text-white/30'}`} />
+                  <span className="truncate">{st.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-1.5 pt-1 border-t border-white/12 flex items-center justify-between text-[10px] text-[#f5d89a]">
+              <span className="flex items-center gap-1">
+                <Camera className="w-3 h-3" /> Memory Photos
+              </span>
+              <span className="font-bold">{photosFound}/{photosTotal}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. FRIENDLY GUIDE BANNER (between missions & on quest success) */}
+      {state === GAME_STATES.PLAYING && guideMessage && !activeMemoryPhoto && !indoreTransportModal && (
+        <div className="pointer-events-auto absolute bottom-24 sm:bottom-6 inset-x-0 z-30 flex justify-center px-3">
+          <div className="bg-[#1b2434] border border-[#e6cb8a]/75 rounded-2xl px-3.5 py-2.5 max-w-md w-full shadow-2xl flex items-center gap-3 text-[#f7f0e2]">
+            <img
+              src={GUIDE_AVATAR_SRC}
+              alt="Guide"
+              className="w-11 h-11 rounded-full object-cover border-2 border-[#e6cb8a] shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-[#f3cf75] truncate">{guideMessage.title}</div>
+              <p className="text-[11px] text-[#ece2cf] leading-snug">{guideMessage.text}</p>
+            </div>
+            <button
+              onClick={() => actions.dismissGuide?.()}
+              className="px-3 py-1.5 rounded-lg bg-[#e6cb8a] hover:bg-[#f2dc9f] text-[#141923] text-xs font-bold shrink-0 cursor-pointer"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 10. HIDDEN FLOATING MEMORY PHOTO POLAROID MODAL */}
+      {activeMemoryPhoto && (
+        <div className="pointer-events-auto absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-[#fdfaf2] text-[#1e1814] rounded-xl p-4 pb-5 max-w-xs w-full shadow-2xl border-2 border-[#d9a941]">
+            <img
+              src={activeMemoryPhoto.image}
+              alt={activeMemoryPhoto.title}
+              className="w-full h-56 object-cover rounded-md border border-[#e4d7be]"
+            />
+            <div className="mt-3 text-center">
+              <h3 className="text-base font-bold text-[#1e1814]">{activeMemoryPhoto.title}</h3>
+              <p className="text-xs text-[#594b3e] mt-1">{activeMemoryPhoto.caption}</p>
+              <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1b2434] text-[#f3cf75] text-[11px] font-semibold">
+                <Music className="w-3.5 h-3.5" />
+                {activeMemoryPhoto.tuneName}
+              </div>
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              <button
+                onClick={() => actions.replayMemoryTune?.()}
+                className="px-3.5 py-2 rounded-lg bg-[#e9dfca] hover:bg-[#dfd1b5] text-[#1e1814] text-xs font-bold cursor-pointer"
+              >
+                Replay Tune
+              </button>
+              <button
+                onClick={() => actions.closeMemoryPhoto?.()}
+                className="px-4 py-2 rounded-lg bg-[#9e2228] hover:bg-[#b82a31] text-white text-xs font-bold cursor-pointer"
+              >
+                Keep Exploring ({photosFound}/{photosTotal})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 11. INDORE → KHANDWA BUS OR TRAIN TRANSPORT CHOOSER */}
+      {indoreTransportModal && (
+        <div className="pointer-events-auto absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-[#141923] border-2 border-[#d9a941]/75 rounded-2xl p-5 max-w-sm w-full text-[#f7f0e2] shadow-2xl">
+            <h3 className="text-base font-bold text-[#f3cf75]">Travel: Indore → Khandwa</h3>
+            <p className="text-xs text-[#dfd5c1] mt-1">Choose how Jeetu travels from Indore to the Town of Kunds:</p>
+            <div className="mt-4 flex flex-col gap-2.5">
+              <button
+                onClick={() => actions.chooseIndoreTransport?.('bus')}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#274c3e] hover:bg-[#31614f] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Bus className="w-4 h-4" /> Take AC Highway Bus
+              </button>
+              <button
+                onClick={() => actions.chooseIndoreTransport?.('train')}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#9e2228] hover:bg-[#b82a31] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Train className="w-4 h-4" /> Board BDAY EXP Train
+              </button>
+              <button
+                onClick={() => actions.closeIndoreTransportChoice?.()}
+                className="w-full py-1.5 text-xs text-white/70 hover:text-white cursor-pointer"
+              >
+                Stay in Indore
               </button>
             </div>
           </div>

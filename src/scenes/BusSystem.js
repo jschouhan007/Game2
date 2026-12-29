@@ -21,7 +21,7 @@ export class BusSystem {
     this.phase = 'hidden';
     this.progress = 0;
     this.stationPos = { x: 36, z: -8 };
-    this.laneZ = -14.2;
+    this.laneZ = -16.3;
     this.slidingDoor = null;
     this.jeetuWindowMesh = null;
     this.doorOpen = 0;
@@ -328,8 +328,8 @@ export class BusSystem {
     return {
       x: this.group.position.x + 3.9,
       y: 0.6,
-      z: this.stationPos.z - 3.65,
-      stepZ: this.stationPos.z - 4.95,
+      z: this.stationPos.z - 5.0,
+      stepZ: this.stationPos.z - 6.7,
     };
   }
 
@@ -343,7 +343,7 @@ export class BusSystem {
 
   dockAtStation(stationPos) {
     this.stationPos = stationPos || { x: 36, z: -8 };
-    this.laneZ = this.stationPos.z - 6.2;
+    this.laneZ = this.stationPos.z - 8.3;
     this.phase = 'waiting';
     this.progress = 1;
     this.group.visible = true;
@@ -354,12 +354,12 @@ export class BusSystem {
 
   startArrival(stationPos) {
     this.stationPos = stationPos || { x: 36, z: -8 };
-    this.laneZ = this.stationPos.z - 6.2;
+    this.laneZ = this.stationPos.z - 8.3;
     this.phase = 'arriving';
     this.progress = 0;
     this.group.visible = true;
-    // Start inside the West highway tunnel portal (x = sp.x - 42) so it rolls smoothly out of the tunnel!
-    this.group.position.set(this.stationPos.x - 52, 0.0, this.laneZ);
+    // Start inside the West highway tunnel portal so it rolls smoothly out of the tunnel!
+    this.group.position.set(this.stationPos.x - 56, 0.0, this.laneZ);
     this.setDoorOpen(0);
     if (this.jeetuWindowMesh) this.jeetuWindowMesh.group.visible = false;
   }

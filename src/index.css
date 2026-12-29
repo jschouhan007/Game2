@@ -79,15 +79,15 @@
   height: 6px;
 }
 .jeetu-scroll::-webkit-scrollbar-track {
-  background: rgba(56, 34, 75, 0.12);
+  background: rgba(235, 227, 212, 0.7);
   border-radius: 999px;
 }
 .jeetu-scroll::-webkit-scrollbar-thumb {
-  background: rgba(242, 139, 178, 0.55);
+  background: rgba(168, 50, 62, 0.42);
   border-radius: 999px;
 }
 .jeetu-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(242, 139, 178, 0.8);
+  background: rgba(168, 50, 62, 0.72);
 }
 
 /* Reduced motion preference */

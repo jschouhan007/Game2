@@ -1,0 +1,2157 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createJeetuRig, createCowRig, createJaiuuRig, createNPCRig } from '../scenes/Characters.js';
+import { PBRMaterialLibrary } from './pbrTextures.js';
+import { VenueBuilder } from './VenueBuilder.js';
+import { MysteryAudio } from './MysteryAudio.js';
+import { M_STATES, CHAPTERS, ZONES, CLUES, NPC_DIALOGUES, FINALE_EXCHANGE, FRIENDS_CAST, DEDUCTION_PAIRS, BIRTHDAY_CARD, GOLDEN_STAMPS, WARDROBE_PALETTES, SCENIC_BENCHES } from './storyData.js';
+
+const SAVE_KEY = 'jeetu_birthday_case_save_v2';
+
+// Pre-allocated math helpers to keep the render loop GC-free
+const _camDesired = new THREE.Vector3();
+const _camLook = new THREE.Vector3();
+const _rayDir = new THREE.Vector3();
+
+function detectSoftwareWebGL() {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+}
+
+export class MysteryEngine {
+  constructor(canvas, onSnapshot) {
+    this.canvas = canvas;
+    this.onSnapshot = onSnapshot;
+    this.isSoftwareGl = detectSoftwareWebGL();
+    this._disposed = false;
+    this._frameId = 0;
+    this._lastTime = performance.now();
+    this._elapsed = 0;
+
+    // Settings & persisted progress
+    this.settings = {
+      quality: 'cinema', // 'cinema' | 'balanced'
+      masterVol: 0.85,
+      musicVol: 0.55,
+      ambienceVol: 0.65,
+      sfxVol: 0.78,
+      mouseSens: 1.0,
+      reducedMotion: false,
+      subtitleSize: 'md',
+    };
+    this._loadSave();
+
+    // Core story state
+    this.state = M_STATES.TITLE;
+    this.chapterId = this.chapterId || 'prologue';
+    this.zoneId = this.zoneId || 'street';
+    this.inspectedClues = this.inspectedClues || new Set();
+    this.talkedNpcs = this.talkedNpcs || new Set();
+    this.flags = this.flags || {
+      hasNotebook: false,
+      kitchenContradictionSolved: false,
+      cowMet: false,
+      hasSilverKey: false,
+      prepSolved: false,
+      finaleComplete: false,
+    };
+    this.timelineEntries = this.timelineEntries || [];
+    this.envelopeOpened = this.envelopeOpened ?? false;
+    this.puzzles = this.puzzles || {
+      receiptAssembled: false,
+      chillerUnlocked: false,
+      cctvScrubbed: false,
+    };
+    this.favors = this.favors || {
+      bellRings: 0,
+      hasEspresso: false,
+      espressoDelivered: false,
+      hasApple: false,
+      appleGiven: false,
+    };
+    this.deductionLinks = this.deductionLinks || [];
+    this.photoFrames = this.photoFrames || [];
+    this.collectedStamps = this.collectedStamps || [];
+    this.wardrobe = this.wardrobe || { paletteId: 'berry', hat: 'bow', holdingGelato: false };
+    this.pianoStep = 0;
+    this.photoMode = false;
+    this.activeBenchView = null;
+    this.carouselRide = false;
+    this.carouselSpeed = 1.0;
+
+    // Active overlays
+    this.activeClue = null;
+    this.activeDialogue = null;
+    this.nearby = null;
+    this.toast = null;
+    this._toastTimer = 0;
+    this.muted = false;
+
+    // Finale choreography state
+    this._finaleTimer = 0;
+    this._finalePhase = 'none'; // 'talk' | 'hug' | 'reveal' | 'candles' | 'slice' | 'done'
+    this.candlesLit = true;
+    this.cakeSliced = false;
+
+    // Input & camera state
+    this.keys = { w: false, s: false, a: false, d: false, shift: false, space: false };
+    this.joy = { x: 0, y: 0 };
+    this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this.activeVehicle = null;
+    this.vehicleCamMode = 'chase'; // 'chase' | 'cockpit'
+    this._camFollowOffsetYaw = 0;
+    this.player = { x: 0, y: 0, z: 33.5, yaw: Math.PI, speed: 0 };
+    this.camYaw = 0.0;
+    this.camPitch = 0.24;
+    this.camDist = 6.2;
+    this._dragging = false;
+    this._lastPtrX = 0;
+    this._lastPtrY = 0;
+    this._stepTimer = 0;
+    this._prevCamPos = new THREE.Vector3();
+    this._curCamLook = new THREE.Vector3();
+
+    // Audio
+    this.audio = new MysteryAudio();
+    this.audio.setVolumes({
+      master: this.settings.masterVol,
+      music: this.settings.musicVol,
+      ambience: this.settings.ambienceVol,
+      sfx: this.settings.sfxVol,
+    });
+
+    this._initRenderer();
+    this._initScene();
+    this._bindEvents();
+    this._syncLightingForZone(this.zoneId, true);
+    this._emit(true);
+    this._tick();
+  }
+
+  _initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    const targetPR = this.isSoftwareGl ? 1 : this.settings.quality === 'balanced' ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(targetPR);
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
+
+  _initScene() {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x8cc2eb);
+    this.scene.fog = null;
+
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.15, 280);
+    this.camera.position.set(10, 4.2, 42);
+
+    // Studio environment reflection via RoomEnvironment on all devices
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
+
+    // Crisp bright daylight boutique-hotel rig (single shadow-casting sun key)
+    this.hemi = new THREE.HemisphereLight(0xb8dcfa, 0x9c8f7d, 1.22);
+    this.scene.add(this.hemi);
+
+    this.sun = new THREE.DirectionalLight(0xfff4de, 1.88);
+    this.sun.position.set(18, 30, 22);
+    this.sun.castShadow = !this.isSoftwareGl;
+    const sm = this.settings.quality === 'balanced' ? 1024 : 2048;
+    this.sun.shadow.mapSize.set(sm, sm);
+    this.sun.shadow.camera.near = 2;
+    this.sun.shadow.camera.far = 95;
+    this.sun.shadow.camera.left = -28;
+    this.sun.shadow.camera.right = 28;
+    this.sun.shadow.camera.top = 28;
+    this.sun.shadow.camera.bottom = -28;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.02;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+
+    // PBR material library & Venue architecture
+    this.pbr = new PBRMaterialLibrary(this.renderer);
+    this.venue = new VenueBuilder(this.pbr, this.renderer, this.isSoftwareGl);
+    this.scene.add(this.venue.build());
+    this.venue.setQualityPreset(this.settings.quality);
+
+    // Characters (reusing existing rigs!)
+    this.jeetuRig = createJeetuRig();
+    this.jeetuRig.root.scale.setScalar(0.95);
+    this.scene.add(this.jeetuRig.root);
+
+    this.jaiuuRig = createJaiuuRig();
+    this.jaiuuRig.root.scale.setScalar(0.96);
+    this.jaiuuRig.root.position.set(0, 9.8, -3.5);
+    this.jaiuuRig.root.rotation.y = 0;
+    this.scene.add(this.jaiuuRig.root);
+
+    // Jeetu the Cow with custom "JEETU" brass/cream collar name tag!
+    this.cowRig = createCowRig(this.venue.legacyTex);
+    this.cowRig.root.position.set(-11.5, 0, -29.5);
+    this.cowRig.root.rotation.y = 0.45;
+    const tagMat = this.pbr.signTexture('JEETU', { bg: '#f6ebd2', fg: '#2b1b12', border: '#c89a45', width: 256, height: 128 });
+    const tag = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.05), tagMat);
+    tag.position.set(0, 1.02, 1.08);
+    this.cowRig.root.add(tag);
+    this.scene.add(this.cowRig.root);
+
+    // Role NPCs (Meera, Chef Rohan, Vikram)
+    this.npcs = new Map();
+    for (const [id, data] of Object.entries(NPC_DIALOGUES)) {
+      if (data.isCow) continue;
+      const rig = createNPCRig(data);
+      rig.root.position.set(data.x, data.y || 0, data.z);
+      rig.root.rotation.y = data.yaw || 0;
+      this.scene.add(rig.root);
+      this.npcs.set(id, { rig, data });
+    }
+
+    // 4 Hidden Rooftop Friends (tucked behind corner planters until reveal!)
+    this.friends = FRIENDS_CAST.map((f) => {
+      const rig = createNPCRig({ ...f, hatStyle: 'hair', apronColor: '#d9c8ad' });
+      rig.root.position.set(f.startX, 9.8, f.startZ);
+      rig.root.rotation.y = Math.atan2(-f.startX, -2 - f.startZ);
+      this.scene.add(rig.root);
+      return { ...f, rig, curX: f.startX, curZ: f.startZ };
+    });
+
+    if (!this.isSoftwareGl) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch (err) {
+        console.warn('[MysteryEngine] Shader pre-compile skipped:', err);
+      }
+    }
+    this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+    this._syncFavorProps();
+    if (this.flags.hasSilverKey) this.venue.setDoorOpen('door_prep', true, -1.4);
+  }
+
+  _bindEvents() {
+    this._onResize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h, false);
+    };
+    this._onKeyDown = (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') this.keys.w = true;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.keys.s = true;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.keys.a = true;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') this.keys.d = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.keys.shift = true;
+      if (e.code === 'Space') {
+        if (this.activeVehicle) e.preventDefault();
+        this.keys.space = true;
+      }
+      if (e.code === 'KeyH' && this.activeVehicle) {
+        this.honkVehicle();
+      }
+      if (e.code === 'KeyC' && this.activeVehicle) {
+        this.toggleVehicleCamera();
+      }
+      if (e.code === 'KeyE' || e.code === 'Enter') {
+        if (this.state === M_STATES.PLAYING) {
+          if (this.activeVehicle) this.exitVehicle();
+          else this.triggerInteract();
+        }
+        else if (this.state === M_STATES.DIALOGUE) this.advanceDialogue();
+        else if (this.state === M_STATES.INSPECT) this.closeInspect();
+      }
+      if (e.code === 'KeyN' || e.code === 'Tab') {
+        e.preventDefault();
+        if (this.state === M_STATES.PLAYING) this.setState(M_STATES.NOTEBOOK);
+        else if (this.state === M_STATES.NOTEBOOK) this.setState(M_STATES.PLAYING);
+      }
+      if (e.code === 'Escape') {
+        if (this.photoMode) {
+          this.setPhotoMode(false);
+          return;
+        }
+        if (this.activeVehicle) {
+          this.exitVehicle();
+          return;
+        }
+        if (this.activeBenchView || this.carouselRide) {
+          this.activeBenchView = null;
+          this.carouselRide = false;
+          this._emit(true);
+          return;
+        }
+        const closable = [
+          M_STATES.NOTEBOOK,
+          M_STATES.SETTINGS,
+          M_STATES.ROOMS,
+          M_STATES.INSPECT,
+          M_STATES.PUZZLE_RECEIPT,
+          M_STATES.PUZZLE_KEYPAD,
+          M_STATES.PUZZLE_CCTV,
+          M_STATES.PHOTO_BOOTH,
+        ];
+        if (closable.includes(this.state)) {
+          this.setState(M_STATES.PLAYING);
+          this.activeClue = null;
+          this._emit(true);
+        }
+      }
+    };
+    this._onKeyUp = (e) => {
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') this.keys.w = false;
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.keys.s = false;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.keys.a = false;
+      if (e.code === 'KeyD' || e.code === 'ArrowRight') this.keys.d = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.keys.shift = false;
+      if (e.code === 'Space') this.keys.space = false;
+    };
+    this._onPtrDown = (e) => {
+      this._dragging = true;
+      this._lastPtrX = e.clientX;
+      this._lastPtrY = e.clientY;
+    };
+    this._onPtrMove = (e) => {
+      if (!this._dragging || this.state !== M_STATES.PLAYING) return;
+      const dx = e.clientX - this._lastPtrX;
+      const dy = e.clientY - this._lastPtrY;
+      this._lastPtrX = e.clientX;
+      this._lastPtrY = e.clientY;
+      const s = 0.0052 * this.settings.mouseSens;
+      this.camYaw -= dx * s;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * s, -0.18, 0.92);
+    };
+    this._onPtrUp = () => { this._dragging = false; };
+    this._onWheel = (e) => {
+      if (this.state !== M_STATES.PLAYING) return;
+      this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 3.2, 9.8);
+    };
+
+    window.addEventListener('resize', this._onResize);
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+    this.canvas.addEventListener('pointerdown', this._onPtrDown);
+    window.addEventListener('pointermove', this._onPtrMove);
+    window.addEventListener('pointerup', this._onPtrUp);
+    this.canvas.addEventListener('wheel', this._onWheel, { passive: true });
+  }
+
+  _loadSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data.settings) this.settings = { ...this.settings, ...data.settings };
+      if (data.hasProgress) {
+        this.hasSave = true;
+        this._savedState = data;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  _persistSave() {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        hasProgress: this.state !== M_STATES.TITLE,
+        chapterId: this.chapterId,
+        zoneId: this.zoneId,
+        player: { x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw },
+        inspectedClues: [...this.inspectedClues],
+        talkedNpcs: [...this.talkedNpcs],
+        flags: this.flags,
+        timelineEntries: this.timelineEntries,
+        envelopeOpened: this.envelopeOpened,
+        puzzles: this.puzzles,
+        favors: this.favors,
+        deductionLinks: this.deductionLinks,
+        photoFrames: this.photoFrames,
+        collectedStamps: this.collectedStamps,
+        wardrobe: this.wardrobe,
+        settings: this.settings,
+      }));
+      this.hasSave = true;
+    } catch {
+      // ignore
+    }
+  }
+
+  startNewGame() {
+    this.audio.unlock();
+    this.audio.playClick();
+    this.chapterId = 'prologue';
+    this.zoneId = 'street';
+    this.inspectedClues = new Set();
+    this.talkedNpcs = new Set();
+    this.flags = {
+      hasNotebook: false,
+      kitchenContradictionSolved: false,
+      cowMet: false,
+      hasSilverKey: false,
+      prepSolved: false,
+      finaleComplete: false,
+    };
+    this.timelineEntries = [];
+    this.envelopeOpened = true;
+    this.puzzles = {
+      receiptAssembled: false,
+      chillerUnlocked: false,
+      cctvScrubbed: false,
+    };
+    this.favors = {
+      bellRings: 0,
+      hasEspresso: false,
+      espressoDelivered: false,
+      hasApple: false,
+      appleGiven: false,
+    };
+    this.deductionLinks = [];
+    this.photoFrames = [];
+    this.collectedStamps = [];
+    this.wardrobe = { paletteId: 'berry', hat: 'bow', holdingGelato: false };
+    this.activeBenchView = null;
+    this.carouselRide = false;
+    this.photoMode = false;
+    this.candlesLit = true;
+    this.cakeSliced = false;
+    this._finalePhase = 'none';
+    this._resetFriends();
+    this.venue.setDoorOpen('door_prep', false);
+    this.venue.setDoorOpen('door_kitchen', false);
+    this.venue.setDoorOpen('door_corridor', false);
+    this.venue.setDoorOpen('door_garden', false);
+    this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, false);
+    this._syncFavorProps();
+    const sp = ZONES.street.spawn;
+    this.player = { ...sp, speed: 0 };
+    this.camYaw = 0;
+    this.camPitch = 0.22;
+    this.camDist = 6.4;
+    this.state = M_STATES.PLAYING;
+    this.audio.setZone('street');
+    this._syncLightingForZone('street', true);
+    this._showToast('Sunny morning at The Marigold Hotel. Step inside to find Jaiuu.');
+    this._persistSave();
+    this._emit(true);
+  }
+
+  continueGame() {
+    this.audio.unlock();
+    this.audio.playClick();
+    const d = this._savedState;
+    if (!d) { this.startNewGame(); return; }
+    this.chapterId = d.chapterId || 'prologue';
+    this.zoneId = d.zoneId || 'street';
+    this.inspectedClues = new Set(d.inspectedClues || []);
+    this.talkedNpcs = new Set(d.talkedNpcs || []);
+    this.flags = { ...this.flags, ...(d.flags || {}) };
+    this.timelineEntries = d.timelineEntries || [];
+    this.envelopeOpened = true;
+    this.puzzles = { ...this.puzzles, ...(d.puzzles || {}) };
+    this.favors = { ...this.favors, ...(d.favors || {}) };
+    this.deductionLinks = Array.isArray(d.deductionLinks) ? [...d.deductionLinks] : [];
+    this.photoFrames = Array.isArray(d.photoFrames) ? [...d.photoFrames] : [];
+    this.collectedStamps = Array.isArray(d.collectedStamps) ? [...d.collectedStamps] : [];
+    this.wardrobe = d.wardrobe ? { ...this.wardrobe, ...d.wardrobe } : this.wardrobe;
+    this.activeBenchView = null;
+    this.carouselRide = false;
+    this.photoMode = false;
+    this.activeVehicle = null;
+    this.audio.stopEngine();
+    if (d.player) this.player = { ...d.player, speed: 0 };
+    this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+    this._syncFavorProps();
+    if (this.flags.hasSilverKey) this.venue.setDoorOpen('door_prep', true, -1.4);
+    this.state = M_STATES.PLAYING;
+    this.audio.setZone(this.zoneId);
+    this._syncLightingForZone(this.zoneId, true);
+    if (this.chapterId === 'explore') this.audio.startRooftopMusic();
+    this._emit(true);
+  }
+
+  breakWaxSeal() {
+    this.audio.unlock();
+    this.audio.playWaxBreak();
+    this.envelopeOpened = true;
+    this._emit(true);
+  }
+
+  _syncFavorProps() {
+    const a = this.venue?.animated;
+    if (!a) return;
+    if (a.espressoTinMesh) {
+      a.espressoTinMesh.visible = !this.favors.hasEspresso && !this.favors.espressoDelivered;
+    }
+    this.venue?.life?.syncCollectedStamps?.(this.collectedStamps);
+    this._applyWardrobe();
+    if (a.pickupAppleMesh) {
+      a.pickupAppleMesh.visible = !this.favors.hasApple && !this.favors.appleGiven;
+    }
+    if (a.pickupAppleStem) {
+      a.pickupAppleStem.visible = !this.favors.hasApple && !this.favors.appleGiven;
+    }
+  }
+
+  resetSave() {
+    try { localStorage.removeItem(SAVE_KEY); } catch {}
+    this.hasSave = false;
+    this._savedState = null;
+    this.startNewGame();
+  }
+
+  _resetFriends() {
+    this.friends.forEach((f) => {
+      f.curX = f.startX; f.curZ = f.startZ;
+      f.rig.root.position.set(f.startX, 9.8, f.startZ);
+      f.rig.root.rotation.y = Math.atan2(-f.startX, -2 - f.startZ);
+    });
+  }
+
+  setState(next) {
+    this.audio.unlock();
+    this.audio.playClick();
+    this.state = next;
+    this.keys = { w: false, s: false, a: false, d: false, shift: false };
+    this.joy = { x: 0, y: 0 };
+    this._emit(true);
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.audio.setMuted(this.muted);
+    this._emit(true);
+  }
+
+  updateSettings(partial) {
+    this.settings = { ...this.settings, ...partial };
+    this.audio.setVolumes({
+      master: this.settings.masterVol,
+      music: this.settings.musicVol,
+      ambience: this.settings.ambienceVol,
+      sfx: this.settings.sfxVol,
+    });
+    const isBalanced = this.settings.quality === 'balanced';
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : isBalanced ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.sun.shadow.mapSize.set(isBalanced ? 1024 : 2048, isBalanced ? 1024 : 2048);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.venue.setQualityPreset(this.settings.quality);
+    this._persistSave();
+    this._emit(true);
+  }
+
+  setJoystick(x, y) {
+    this.joy.x = x;
+    this.joy.y = y;
+  }
+
+  jumpToRoom(zoneId) {
+    const z = ZONES[zoneId];
+    if (!z) return;
+    this.audio.unlock();
+    this.audio.playClick();
+    this.player.x = z.spawn.x;
+    this.player.y = z.spawn.y;
+    this.player.z = z.spawn.z;
+    this.player.yaw = z.spawn.yaw;
+    this.zoneId = zoneId;
+    this.audio.setZone(zoneId);
+    this._syncLightingForZone(zoneId, false);
+    this.state = M_STATES.PLAYING;
+    if (zoneId === 'rooftop' && this.flags.finaleComplete) this.audio.startRooftopMusic();
+    this._showToast(`Moved to ${z.name}`);
+    this._emit(true);
+  }
+
+  solveKitchenContradiction() {
+    if (this.flags.kitchenContradictionSolved) return;
+    const hasTwo = ['frosting_smear', 'broken_seal', 'fridge_alarm_log'].filter((id) => this.inspectedClues.has(id)).length >= 2;
+    if (!hasTwo || !this.talkedNpcs.has('chef_rohan')) {
+      this._showToast('Talk to Chef Rohan and inspect at least two kitchen clues first.');
+      return;
+    }
+    this.flags.kitchenContradictionSolved = true;
+    this.audio.playClueFound();
+    this.chapterId = 'ch2';
+    this.state = M_STATES.DIALOGUE;
+    this.activeDialogue = {
+      npcId: 'chef_rohan',
+      name: 'Chef Rohan',
+      role: 'Confronted with Evidence',
+      lines: NPC_DIALOGUES.chef_rohan.confrontedLines,
+      index: 0,
+      choices: null,
+      pressLine: null,
+      contradictionClues: null,
+      hasPressed: true,
+    };
+    this._persistSave();
+    this._emit(true);
+  }
+
+  completePuzzle(id) {
+    this.audio.unlock();
+    this.flags.hasNotebook = true;
+    if (id === 'receipt') {
+      this.puzzles.receiptAssembled = true;
+      this.inspectedClues.add('delivery_receipt');
+      this.inspectedClues.add('torn_receipt_half');
+      if (!this.timelineEntries.some((t) => t.time === '19:05')) {
+        this.timelineEntries.push(CLUES.delivery_receipt.timeline);
+      }
+      if (this.chapterId === 'prologue') {
+        this.chapterId = 'ch1';
+        this.venue.setDoorOpen('door_kitchen', true, -1.45);
+      }
+      this.audio.playStringLink();
+      this._showToast('Receipt assembled! Private delivery arrived via Bakery Alley at 19:05.');
+    } else if (id === 'keypad') {
+      this.puzzles.chillerUnlocked = true;
+      this.inspectedClues.add('fridge_alarm_log');
+      if (!this.timelineEntries.some((t) => t.time === '19:12')) {
+        this.timelineEntries.push(CLUES.fridge_alarm_log.timeline);
+      }
+      this.venue.setDoorOpen('door_corridor', true, -1.45);
+      this.audio.playKeypadBeep(true);
+      this._showToast('Chiller unlocked! Alarm silenced at 19:12 — door ajar for 38 seconds.');
+    } else if (id === 'cctv') {
+      this.puzzles.cctvScrubbed = true;
+      this.inspectedClues.add('cctv_log');
+      if (!this.timelineEntries.some((t) => t.time === '19:12–19:26')) {
+        this.timelineEntries.push(CLUES.cctv_log.timeline);
+      }
+      this.venue.setDoorOpen('door_garden', true, -1.45);
+      this.audio.playStringLink();
+      this._showToast('Missing CCTV gap logged (19:12–19:26). Garden door unlocked!');
+    }
+    this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+    this.state = M_STATES.PLAYING;
+    this._persistSave();
+    this._emit(true);
+  }
+
+  ringReceptionBell() {
+    this.audio.unlock();
+    this.audio.playDeskBell();
+    this.favors.bellRings = (this.favors.bellRings || 0) + 1;
+    const n = this.favors.bellRings;
+    const quips = [
+      'Ding! Meera smiles politely from behind the desk.',
+      'Ding-ding! “Yes, yes, happy birthday! Still only one cake secret at a time.”',
+      'Ding-ding-ding! “Okay, fine: check the torn receipt and look west into Bakery Alley!”',
+      '“Jeetu, if you break that brass bell I’m charging Jaiuu double.”',
+    ];
+    this._showToast(quips[Math.min(n - 1, quips.length - 1)]);
+    this._persistSave();
+    this._emit(true);
+  }
+
+  pressDialogue() {
+    if (!this.activeDialogue || !this.activeDialogue.pressLine || this.activeDialogue.hasPressed) return;
+    this.audio.playClick();
+    this.activeDialogue.lines = [
+      ...this.activeDialogue.lines,
+      { speaker: this.activeDialogue.name, text: this.activeDialogue.pressLine },
+    ];
+    this.activeDialogue.hasPressed = true;
+    this.activeDialogue.index = this.activeDialogue.lines.length - 1;
+    this._emit(true);
+  }
+
+  presentEvidenceToNpc(clueId) {
+    if (!this.activeDialogue) return { ok: false, message: 'No active conversation.' };
+    const npc = NPC_DIALOGUES[this.activeDialogue.npcId];
+    if (!npc) return { ok: false, message: 'Nothing to present right now.' };
+    const clue = CLUES[clueId];
+    const matches = Array.isArray(npc.contradictionClues) && npc.contradictionClues.includes(clueId);
+    if (!matches) {
+      this.audio.playKeypadBeep(false);
+      const msg = `${npc.name}: “${clue?.title || 'That'} doesn’t really contradict what I said.”`;
+      this._showToast(msg);
+      this._emit(true);
+      return { ok: false, message: msg };
+    }
+    this.audio.playStringLink();
+    if (npc.id === 'chef_rohan') {
+      this.flags.kitchenContradictionSolved = true;
+      this.chapterId = 'ch2';
+      this.venue.setDoorOpen('door_corridor', true, -1.45);
+      if (!this.deductionLinks.includes('kitchen_lie')) {
+        this.deductionLinks = [...this.deductionLinks, 'kitchen_lie'];
+      }
+      this.activeDialogue = {
+        ...this.activeDialogue,
+        role: 'Confronted with Evidence',
+        lines: npc.confrontedLines,
+        index: 0,
+        choices: null,
+        hasPressed: true,
+      };
+      this._showToast('Contradiction proved! Service Corridor unlocked.');
+    } else if (npc.id === 'vikram') {
+      this.venue.setDoorOpen('door_garden', true, -1.45);
+      this.activeDialogue = {
+        ...this.activeDialogue,
+        lines: [
+          ...this.activeDialogue.lines,
+          { speaker: 'Vikram', text: 'Busted! Yep, I paused Camera 3 at 19:12 for Jaiuu. Garden door is wide open—go meet Jeetu the cow!' },
+        ],
+        index: this.activeDialogue.lines.length,
+        hasPressed: true,
+      };
+      this._showToast('Vikram confessed! Head out to the sunlit Garden.');
+    }
+    this._persistSave();
+    this._emit(true);
+    return { ok: true, message: 'Evidence accepted!' };
+  }
+
+  connectDeductionCards(aId, bId) {
+    if (!aId || !bId || aId === bId) return { ok: false, message: 'Pick two different cards.' };
+    const pair = DEDUCTION_PAIRS.find(
+      (p) => (p.a === aId && p.b === bId) || (p.a === bId && p.b === aId)
+    );
+    if (!pair) {
+      this.audio.playKeypadBeep(false);
+      return { ok: false, message: 'Those two clues do not connect directly yet. Try another pair.' };
+    }
+    if (this.deductionLinks.includes(pair.id)) {
+      return { ok: true, message: 'Already linked on the board.' };
+    }
+    this.deductionLinks = [...this.deductionLinks, pair.id];
+    this.audio.playStringLink();
+    if (pair.id === 'kitchen_lie' && !this.flags.kitchenContradictionSolved) {
+      this.flags.kitchenContradictionSolved = true;
+      if (this.chapterId === 'ch1') this.chapterId = 'ch2';
+      this.venue.setDoorOpen('door_corridor', true, -1.45);
+    }
+    if (pair.id === 'missing_time') {
+      this.venue.setDoorOpen('door_garden', true, -1.45);
+    }
+    this._showToast(`Linked: ${pair.label}`);
+    this._persistSave();
+    this._emit(true);
+    return { ok: true, message: pair.label };
+  }
+
+  capturePhotoBoothFrame(caption = 'Happy Birthday Jeetu') {
+    this.audio.unlock();
+    this.audio.playShutter();
+    // Place Jeetu nicely inside the booth framing and render immediately before readback
+    const prevX = this.player.x;
+    const prevZ = this.player.z;
+    const prevYaw = this.player.yaw;
+    this.player.x = 19.6;
+    this.player.z = -29.0;
+    this.player.yaw = -Math.PI * 0.34;
+    this.jeetuRig.root.position.set(this.player.x, this.player.y, this.player.z);
+    this.jeetuRig.root.rotation.y = this.player.yaw;
+    this.camera.position.set(15.6, 1.85, -26.2);
+    this.camera.lookAt(19.6, 1.25, -29.0);
+    this.renderer.render(this.scene, this.camera);
+    let dataUrl = '';
+    try {
+      dataUrl = this.canvas.toDataURL('image/jpeg', 0.72);
+    } catch {
+      dataUrl = '';
+    }
+    this.player.x = prevX;
+    this.player.z = prevZ;
+    this.player.yaw = prevYaw;
+    if (dataUrl) {
+      const next = [...this.photoFrames, { dataUrl, caption, ts: Date.now() }].slice(-3);
+      this.photoFrames = next;
+      this._showToast(`Photo ${next.length}/3 snapped — "${caption}"`);
+      this._persistSave();
+      this._emit(true);
+    }
+  }
+
+  clearPhotoBoothFrames() {
+    this.audio.playClick();
+    this.photoFrames = [];
+    this._persistSave();
+    this._emit(true);
+  }
+
+  async downloadKeepsakeCard() {
+    this.audio.playClick();
+    const W = 900;
+    const H = 1200;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+
+    // Ivory parchment card background
+    ctx.fillStyle = '#faf6ee';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#b8893a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(32, 32, W - 64, H - 64);
+    ctx.strokeStyle = 'rgba(168, 50, 62, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(46, 46, W - 92, H - 92);
+
+    // Header wax badge
+    ctx.fillStyle = '#a8323e';
+    ctx.beginPath();
+    ctx.arc(W / 2, 128, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#faf6ee';
+    ctx.font = 'bold 28px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('J', W / 2, 129);
+
+    ctx.fillStyle = '#a8323e';
+    ctx.font = '600 15px sans-serif';
+    ctx.fillText('THE MARIGOLD HOTEL · KEEPSAKE EDITION', W / 2, 200);
+
+    ctx.fillStyle = '#1e242b';
+    ctx.font = 'bold 54px Georgia, serif';
+    ctx.fillText(BIRTHDAY_CARD.title, W / 2, 260);
+
+    ctx.fillStyle = '#5d646b';
+    ctx.font = 'italic 21px Georgia, serif';
+    ctx.fillText(BIRTHDAY_CARD.subtitle, W / 2, 306);
+
+    // Divider line
+    ctx.strokeStyle = '#b8893a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(220, 336);
+    ctx.lineTo(W - 220, 336);
+    ctx.stroke();
+
+    // Wrapped paragraphs
+    ctx.fillStyle = '#2d333a';
+    ctx.font = '21px Georgia, serif';
+    ctx.textAlign = 'left';
+    let y = 382;
+    const maxW = W - 180;
+    const wrapDraw = (text) => {
+      const words = text.split(' ');
+      let line = '';
+      for (const word of words) {
+        const test = line ? `${line} ${word}` : word;
+        if (ctx.measureText(test).width > maxW) {
+          ctx.fillText(line, 90, y);
+          line = word;
+          y += 31;
+        } else {
+          line = test;
+        }
+      }
+      if (line) {
+        ctx.fillText(line, 90, y);
+        y += 31;
+      }
+      y += 16;
+    };
+    BIRTHDAY_CARD.paragraphs.forEach(wrapDraw);
+
+    ctx.fillStyle = '#a8323e';
+    ctx.font = 'italic bold 25px Georgia, serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(BIRTHDAY_CARD.signature, W - 90, y + 18);
+
+    // Photo strip row if player snapped Courtyard Photo Booth shots
+    const stripY = 740;
+    if (this.photoFrames.length > 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#5d646b';
+      ctx.font = '600 13px sans-serif';
+      ctx.fillText('COURTYARD PHOTO BOOTH STRIP', W / 2, stripY - 22);
+      const fw = 228;
+      const fh = 240;
+      const gap = 22;
+      const totalW = this.photoFrames.length * fw + (this.photoFrames.length - 1) * gap;
+      let startX = (W - totalW) / 2;
+      for (const frame of this.photoFrames) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(startX - 8, stripY - 8, fw + 16, fh + 52);
+        ctx.strokeStyle = 'rgba(184,137,58,0.5)';
+        ctx.strokeRect(startX - 8, stripY - 8, fw + 16, fh + 52);
+        await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const aspect = img.width / Math.max(1, img.height);
+            let sw = img.width;
+            let sh = img.height;
+            if (aspect > fw / fh) sw = sh * (fw / fh);
+            else sh = sw / (fw / fh);
+            const sx = (img.width - sw) / 2;
+            const sy = (img.height - sh) / 2;
+            ctx.drawImage(img, sx, sy, sw, sh, startX, stripY, fw, fh);
+            resolve();
+          };
+          img.onerror = resolve;
+          img.src = frame.dataUrl;
+        });
+        ctx.fillStyle = '#1e242b';
+        ctx.font = 'italic 15px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(frame.caption || 'Happy Birthday Jeetu', startX + fw / 2, stripY + fh + 24);
+        startX += fw + gap;
+      }
+    }
+
+    // Footer summary stats
+    ctx.fillStyle = '#5d646b';
+    ctx.font = '600 14px sans-serif';
+    ctx.textAlign = 'center';
+    const statText = `Clues Inspected: ${this.inspectedClues.size}   ·   Deduction Links: ${this.deductionLinks.length}/4   ·   Bell Rings: ${this.favors.bellRings || 0}`;
+    ctx.fillText(statText, W / 2, H - 82);
+
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = 'Jeetu_Birthday_Keepsake.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    this._showToast('Keepsake birthday card downloaded!');
+  }
+
+  _showToast(msg) {
+    this.toast = msg;
+    this._toastTimer = 3.4;
+  }
+
+  _syncLightingForZone(zoneId, snap = false) {
+    const z = ZONES[zoneId] || ZONES.street;
+    this.scene.fog = null;
+    this.scene.background.setHex(z.bgColor);
+    // Crisp bright daylight boutique hotel lighting — zero fog, zero bloom, zero glow
+    if (zoneId === 'rooftop') {
+      this.hemi.color.setHex(0xb8dcfa);
+      this.hemi.groundColor.setHex(0xa89275);
+      this.hemi.intensity = 1.28;
+      this.sun.color.setHex(0xfff1d6);
+      this.sun.intensity = 1.95;
+    } else if (['lobby', 'prep_room', 'bookshop', 'florist', 'cafe', 'tailor', 'curiosity_shop', 'guildhall', 'toy_shop', 'music_shop', 'gelato_shop'].includes(zoneId)) {
+      this.hemi.color.setHex(0xdfeefb);
+      this.hemi.groundColor.setHex(0xb3a188);
+      this.hemi.intensity = 1.28;
+      this.sun.color.setHex(0xfff5e3);
+      this.sun.intensity = 1.52;
+    } else if (zoneId === 'kitchen' || zoneId === 'corridor') {
+      this.hemi.color.setHex(0xdcebf2);
+      this.hemi.groundColor.setHex(0x8e918c);
+      this.hemi.intensity = 1.16;
+      this.sun.color.setHex(0xf5f9fa);
+      this.sun.intensity = 1.22;
+    } else {
+      this.hemi.color.setHex(0xb8dcfa);
+      this.hemi.groundColor.setHex(0x9c8f7d);
+      this.hemi.intensity = 1.24;
+      this.sun.color.setHex(0xfff4de);
+      this.sun.intensity = 1.88;
+    }
+    const keep = new Set([zoneId]);
+    if (zoneId === 'street') { keep.add('lobby'); keep.add('bakery_alley'); }
+    if (zoneId === 'bakery_alley') { keep.add('street'); keep.add('kitchen'); }
+    if (zoneId === 'lobby') { keep.add('street'); keep.add('kitchen'); }
+    if (zoneId === 'kitchen') { keep.add('bakery_alley'); keep.add('corridor'); }
+    if (zoneId === 'corridor') { keep.add('kitchen'); keep.add('garden'); }
+    if (zoneId === 'garden') { keep.add('courtyard'); }
+    if (zoneId === 'courtyard') { keep.add('garden'); }
+    if (zoneId === 'prep_room') keep.add('lobby');
+    Object.entries(this.venue.zoneLights).forEach(([zid, list]) => {
+      list.forEach((l) => { l.visible = keep.has(zid); });
+    });
+    if (snap) {
+      this._curCamLook.set(this.player.x, this.player.y + 1.5, this.player.z);
+    }
+  }
+
+  _findNearbyInteractable() {
+    if (this.state !== M_STATES.PLAYING) return null;
+    const { x, y, z } = this.player;
+    let best = null;
+    let bestD = Infinity;
+
+    // 1. Check Clues
+    for (const c of Object.values(CLUES)) {
+      if (this.inspectedClues.has(c.id)) {
+        // Still allow opening an unsolved puzzle via either clue object
+        const pendingPuzzle =
+          (c.puzzle === 'receipt' && !this.puzzles.receiptAssembled) ||
+          (c.puzzle === 'keypad' && !this.puzzles.chillerUnlocked) ||
+          (c.puzzle === 'cctv' && !this.puzzles.cctvScrubbed);
+        if (!pendingPuzzle) continue;
+      }
+      if (c.id === 'silver_key' && this.flags.hasSilverKey) continue;
+      if (Math.abs(y - (c.zone === 'prep_room' ? 5.2 : 0)) > 2.2) continue;
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (d < (c.interactRadius || 3.1) && d < bestD) {
+        bestD = d;
+        const verb = c.puzzle && (
+          (c.puzzle === 'receipt' && !this.puzzles.receiptAssembled) ||
+          (c.puzzle === 'keypad' && !this.puzzles.chillerUnlocked) ||
+          (c.puzzle === 'cctv' && !this.puzzles.cctvScrubbed)
+        ) ? 'Solve' : 'Inspect';
+        best = { kind: 'clue', id: c.id, label: `${verb} · ${c.title}`, data: c };
+      }
+    }
+
+    // 2. Check Mini-Favors (Brass Desk Bell, Bakery Alley Espresso Tin, Garden Apple Crate)
+    if (Math.abs(y) < 1.5) {
+      const dBell = Math.hypot(x - -1.3, z - 6.72);
+      if (dBell < 2.6 && dBell < bestD) {
+        bestD = dBell;
+        best = { kind: 'bell', id: 'desk_bell', label: 'Ring Brass Desk Bell' };
+      }
+      if (!this.favors.hasEspresso && !this.favors.espressoDelivered) {
+        const dEsp = Math.hypot(x - -20.2, z - 21.8);
+        if (dEsp < 3.0 && dEsp < bestD) {
+          bestD = dEsp;
+          best = { kind: 'espresso', id: 'espresso_tin', label: 'Pick Up Espresso Tin' };
+        }
+      }
+      if (!this.favors.hasApple && !this.favors.appleGiven) {
+        const dApp = Math.hypot(x - -13.8, z - -25.2);
+        if (dApp < 3.0 && dApp < bestD) {
+          bestD = dApp;
+          best = { kind: 'apple', id: 'orchard_apple', label: 'Pick Up Orchard Apple' };
+        }
+      }
+      const dBooth = Math.hypot(x - 19.6, z - -29.0);
+      if (dBooth < 3.4 && dBooth < bestD) {
+        bestD = dBooth;
+        best = { kind: 'photo_booth', id: 'photo_booth', label: 'Step into Photo Booth' };
+      }
+    }
+
+    // 3. Check NPCs & Cow
+    for (const npc of Object.values(NPC_DIALOGUES)) {
+      if (Math.abs(y - (npc.y || 0)) > 2.2) continue;
+      const d = Math.hypot(x - npc.x, z - npc.z);
+      if (d < 3.4 && d < bestD) {
+        bestD = d;
+        const suffix =
+          npc.id === 'chef_rohan' && this.favors.hasEspresso ? ' (Give Espresso)' :
+          npc.id === 'cow_jeetu' && this.favors.hasApple ? ' (Offer Apple)' : '';
+        best = { kind: 'npc', id: npc.id, label: `Talk · ${npc.name}${suffix}`, data: npc };
+      }
+    }
+
+    // 4. Check Locked Event-Prep Door (Upper Landing)
+    if (y >= 3.5 && y < 7.5 && Math.hypot(x - 19.0, z - -12.0) < 3.0 && !this.flags.hasSilverKey) {
+      best = { kind: 'locked_door', id: 'door_prep', label: 'Locked · Needs Silver Key' };
+    } else if (y >= 3.5 && y < 7.5 && Math.hypot(x - 19.0, z - -12.0) < 3.0 && this.flags.hasSilverKey && !this.venue.doors.get('door_prep')?.isOpen) {
+      best = { kind: 'open_door', id: 'door_prep', label: 'Unlock Event-Prep Room' };
+    }
+
+    // 5. Rooftop Finale trigger with Jaiuu
+    if (y >= 8.2 && Math.hypot(x - 0, z - -3.5) < 4.5 && !this.flags.finaleComplete) {
+      best = { kind: 'finale', id: 'jaiuu', label: 'Talk to Jaiuu' };
+    }
+
+    // 6. Expanded Town Collectibles & Fun Props (Golden Stamps, Gelato, Piano, Carousel, Scenic Benches)
+    if (Math.abs(y) < 2.2) {
+      for (const s of GOLDEN_STAMPS) {
+        if (this.collectedStamps.includes(s.id)) continue;
+        const d = Math.hypot(x - s.x, z - s.z);
+        if (d < 3.0 && d < bestD) {
+          bestD = d;
+          best = { kind: 'stamp', id: s.id, label: `Stamp · ${s.title}`, data: s };
+        }
+      }
+      const dGelato = Math.hypot(x - 47.0, z - 46.2);
+      if (dGelato < 3.2 && dGelato < bestD) {
+        bestD = dGelato;
+        best = {
+          kind: 'gelato',
+          id: 'gelato_counter',
+          label: this.wardrobe.holdingGelato ? 'Put Away Gelato Cone' : 'Grab Birthday Gelato Scoop',
+        };
+      }
+      const dPiano = Math.hypot(x - -64.6, z - 48.0);
+      if (dPiano < 3.2 && dPiano < bestD) {
+        bestD = dPiano;
+        best = { kind: 'piano', id: 'music_piano', label: 'Play Piano Chord' };
+      }
+      const dCar = Math.hypot(x - -4.0, z - 66.5);
+      if (dCar < 7.4 && dCar < bestD) {
+        bestD = dCar;
+        best = {
+          kind: 'carousel',
+          id: 'carousel_ride',
+          label: this.carouselRide ? 'Exit Carousel View' : 'Ride Carousel View',
+        };
+      }
+      for (const b of SCENIC_BENCHES) {
+        const d = Math.hypot(x - b.x, z - b.z);
+        if (d < 2.5 && d < bestD) {
+          bestD = d;
+          best = {
+            kind: 'bench',
+            id: b.id,
+            label: this.activeBenchView?.id === b.id ? 'Stand Up' : `Rest · ${b.label}`,
+            data: b,
+          };
+        }
+      }
+      // 7. Drivable Supercars & Italian Scooters!
+      if (!this.activeVehicle && this.venue.vehicles) {
+        for (const v of this.venue.vehicles) {
+          const range = v.spec.kind === 'supercar' ? 3.4 : 2.5;
+          const d = Math.hypot(x - v.x, z - v.z);
+          if (d < range && d < bestD) {
+            bestD = d;
+            best = {
+              kind: 'vehicle',
+              id: v.spec.id,
+              label: `${v.spec.kind === 'supercar' ? 'Drive' : 'Ride'} · ${v.spec.name}`,
+              data: v,
+            };
+          }
+        }
+      }
+    }
+
+    return best;
+  }
+
+  setDriveInput(partial = {}) {
+    this.driveInput = { ...this.driveInput, ...partial };
+  }
+
+  enterVehicle(vehicle) {
+    if (!vehicle) return;
+    this.audio.unlock();
+    this.activeBenchView = null;
+    this.carouselRide = false;
+    this.activeVehicle = vehicle;
+    this.vehicleCamMode = 'chase';
+    this._camFollowOffsetYaw = 0;
+    this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this.audio.startEngine(vehicle.spec.kind);
+    this._showToast(
+      `Seated in ${vehicle.spec.name} — ${vehicle.spec.kind === 'supercar' ? 'W/S drive · A/D steer · Space drift · H horn · C cam · E exit' : 'Tap pedals or WASD to cruise!'}`
+    );
+    this._emit(true);
+  }
+
+  exitVehicle() {
+    if (!this.activeVehicle) return;
+    const v = this.activeVehicle;
+    v.speed = 0;
+    v.steer = 0;
+    this.activeVehicle = null;
+    this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this.audio.stopEngine();
+    this.audio.playClick();
+    // Place Jeetu safely beside the driver side
+    const sideOff = v.spec.kind === 'supercar' ? -1.85 : -1.15;
+    const ex = v.x + Math.cos(v.yaw) * sideOff;
+    const ez = v.z - Math.sin(v.yaw) * sideOff;
+    const safe = this._resolveCollisions(ex, ez, 0);
+    this.player.x = safe.x;
+    this.player.z = safe.z;
+    this.player.y = 0;
+    this.player.yaw = v.yaw;
+    this.player.speed = 0;
+    if (this.camera.fov !== 56) {
+      this.camera.fov = 56;
+      this.camera.updateProjectionMatrix();
+    }
+    this._emit(true);
+  }
+
+  honkVehicle() {
+    if (!this.activeVehicle) return;
+    this.audio.unlock();
+    this.audio.playHorn(this.activeVehicle.spec.kind);
+  }
+
+  toggleVehicleCamera() {
+    if (!this.activeVehicle) return;
+    this.audio.playClick();
+    this.vehicleCamMode = this.vehicleCamMode === 'chase' ? 'cockpit' : 'chase';
+    this._emit(true);
+  }
+
+  _applyWardrobe() {
+    if (!this.jeetuRig?.setWardrobe) return;
+    const pal = WARDROBE_PALETTES.find((p) => p.id === this.wardrobe.paletteId) || WARDROBE_PALETTES[0];
+    this.jeetuRig.setWardrobe({
+      jacketColor: pal.jacketColor,
+      scarfColor: pal.scarfColor,
+      hat: this.wardrobe.hat,
+      holdingGelato: this.wardrobe.holdingGelato,
+    });
+  }
+
+  setWardrobe(partial = {}) {
+    this.audio.unlock();
+    this.audio.playClick();
+    this.wardrobe = { ...this.wardrobe, ...partial };
+    this._applyWardrobe();
+    this._persistSave();
+    this._emit(true);
+  }
+
+  cycleCarouselSpeed() {
+    this.audio.unlock();
+    this.audio.playClick();
+    if (this.venue.sectors?.cycleCarouselSpeed) {
+      this.carouselSpeed = this.venue.sectors.cycleCarouselSpeed();
+      const label = this.carouselSpeed > 1.5 ? 'Festive Fast' : this.carouselSpeed < 0.7 ? 'Gentle Waltz' : 'Classic Pace';
+      this._showToast(`Carousel speed: ${label}`);
+      this._emit(true);
+    }
+  }
+
+  setPhotoMode(on) {
+    this.audio.unlock();
+    this.audio.playClick();
+    this.photoMode = Boolean(on);
+    this._emit(true);
+  }
+
+  capturePhotoModePng() {
+    this.audio.unlock();
+    this.audio.playShutter();
+    this.renderer.render(this.scene, this.camera);
+    try {
+      const url = this.canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `jeetu-marigold-town-${Date.now()}.png`;
+      a.click();
+      this._showToast('Saved postcard screenshot (PNG)!');
+    } catch {
+      this._showToast('Screenshot could not be saved.');
+    }
+  }
+
+  triggerInteract() {
+    this.audio.unlock();
+    if (this.activeVehicle) {
+      this.exitVehicle();
+      return;
+    }
+    const target = this._findNearbyInteractable();
+    if (!target) return;
+
+    if (target.kind === 'vehicle') {
+      this.enterVehicle(target.data);
+      return;
+    }
+    if (target.kind === 'bell') {
+      this.ringReceptionBell();
+      return;
+    }
+    if (target.kind === 'espresso') {
+      this.favors.hasEspresso = true;
+      this._syncFavorProps();
+      this.audio.playClueFound();
+      this._showToast('Picked up Chef Rohan’s Espresso Tin! Bring it to the kitchen.');
+      this._persistSave();
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'apple') {
+      this.favors.hasApple = true;
+      this._syncFavorProps();
+      this.audio.playClueFound();
+      this._showToast('Picked up a crisp Orchard Apple! Offer it to Jeetu the cow.');
+      this._persistSave();
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'photo_booth') {
+      this.audio.playClick();
+      this.player.x = 19.6;
+      this.player.z = -29.0;
+      this.player.yaw = -Math.PI * 0.34;
+      this.state = M_STATES.PHOTO_BOOTH;
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'locked_door') {
+      this._showToast('Locked. Check the garden greenhouse for the small silver key.');
+      this.audio.playClick();
+      return;
+    }
+    if (target.kind === 'open_door') {
+      this.venue.setDoorOpen('door_prep', true, -1.4);
+      this.audio.playDoorOpen();
+      this._showToast('Silver key turned — Event-Prep Room unlocked.');
+      return;
+    }
+    if (target.kind === 'finale') {
+      this._startRooftopFinale();
+      return;
+    }
+    if (target.kind === 'stamp') {
+      const s = target.data;
+      if (!this.collectedStamps.includes(s.id)) {
+        this.collectedStamps = [...this.collectedStamps, s.id];
+        this.venue.life?.syncCollectedStamps?.(this.collectedStamps);
+        this.audio.playStampChime();
+        const doneAll = this.collectedStamps.length >= GOLDEN_STAMPS.length;
+        if (doneAll) {
+          this.wardrobe = { ...this.wardrobe, hat: 'tiara' };
+          this._applyWardrobe();
+          this._showToast(`All 4 Golden Stamps collected! Unlocked Jeetu’s Birthday Tiara!`);
+        } else {
+          this._showToast(`Stamped: ${s.title} (${this.collectedStamps.length}/${GOLDEN_STAMPS.length})`);
+        }
+        this._persistSave();
+        this._emit(true);
+      }
+      return;
+    }
+    if (target.kind === 'gelato') {
+      const next = !this.wardrobe.holdingGelato;
+      this.wardrobe = { ...this.wardrobe, holdingGelato: next };
+      this._applyWardrobe();
+      this.audio.playClueFound();
+      this._showToast(next ? 'Fresh strawberry-pistachio gelato cone in hand!' : 'Finished your gelato cone!');
+      this._persistSave();
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'piano') {
+      this.audio.playPianoChord(this.pianoStep);
+      this.pianoStep = (this.pianoStep + 1) % 4;
+      this._showToast('Warm piano chords echo through the Violin Shop.');
+      return;
+    }
+    if (target.kind === 'carousel') {
+      this.carouselRide = !this.carouselRide;
+      this.audio.playClick();
+      this._showToast(this.carouselRide ? 'Carousel view active — press E or Esc to hop off.' : 'Stepped back onto Festival Square.');
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'bench') {
+      const b = target.data;
+      this.activeBenchView = this.activeBenchView?.id === b.id ? null : b;
+      this.audio.playClick();
+      this._showToast(this.activeBenchView ? `Relaxing — ${b.label}. Move or press E to stand.` : 'Stood up.');
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'clue') {
+      const c = target.data;
+      this.inspectedClues.add(c.id);
+      this.flags.hasNotebook = true;
+      if (c.timeline && !this.timelineEntries.some((t) => t.time === c.timeline.time)) {
+        this.timelineEntries.push(c.timeline);
+      }
+      if (c.puzzle === 'receipt' && !this.puzzles.receiptAssembled) {
+        this.audio.playClick();
+        this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+        this.state = M_STATES.PUZZLE_RECEIPT;
+        this._persistSave();
+        this._emit(true);
+        return;
+      }
+      if (c.puzzle === 'keypad' && !this.puzzles.chillerUnlocked) {
+        this.audio.playClick();
+        this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+        this.state = M_STATES.PUZZLE_KEYPAD;
+        this._persistSave();
+        this._emit(true);
+        return;
+      }
+      if (c.puzzle === 'cctv' && !this.puzzles.cctvScrubbed) {
+        this.audio.playClick();
+        this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+        this.state = M_STATES.PUZZLE_CCTV;
+        this._persistSave();
+        this._emit(true);
+        return;
+      }
+      if (c.id === 'silver_key') {
+        this.flags.hasSilverKey = true;
+        this.audio.playKeyPickup();
+        this.chapterId = 'ch4';
+      } else {
+        this.audio.playClueFound();
+      }
+      if (c.id === 'jaiuu_note_lobby' && this.chapterId === 'prologue') {
+        this.chapterId = 'ch1';
+        this.venue.setDoorOpen('door_kitchen', true, -1.45);
+      }
+      if (c.id === 'jaiuu_note_corridor' && this.chapterId === 'ch2') {
+        this.chapterId = 'ch3';
+        this.venue.setDoorOpen('door_garden', true, -1.45);
+      }
+      if (c.id === 'prep_timeline') {
+        this.flags.prepSolved = true;
+        this.chapterId = 'finale';
+      }
+      this.venue.syncClueMarkers(this.inspectedClues, this.chapterId, this.flags.hasSilverKey);
+      this.activeClue = c;
+      this.state = M_STATES.INSPECT;
+      this._persistSave();
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'npc') {
+      const npc = target.data;
+      const firstTime = !this.talkedNpcs.has(npc.id);
+      this.talkedNpcs.add(npc.id);
+      this.flags.hasNotebook = true;
+      let lines = firstTime ? npc.lines : (npc.repeatLines || npc.lines);
+      if (npc.id === 'chef_rohan' && this.favors.hasEspresso && !this.favors.espressoDelivered) {
+        this.favors.hasEspresso = false;
+        this.favors.espressoDelivered = true;
+        this.audio.playClueFound();
+        lines = npc.espressoLines;
+        this._showToast('Delivered the espresso tin! Chef Rohan is suddenly chatty.');
+      } else if (npc.id === 'chef_rohan' && this.flags.kitchenContradictionSolved) {
+        lines = npc.confrontedLines;
+      }
+      if (npc.id === 'vikram' && this.chapterId === 'ch2') {
+        this.venue.setDoorOpen('door_corridor', true, -1.45);
+      }
+      if (npc.id === 'cow_jeetu') {
+        this.flags.cowMet = true;
+        this.audio.playMoo();
+        this.audio.playCowBell();
+        if (this.favors.hasApple && !this.favors.appleGiven) {
+          this.favors.hasApple = false;
+          this.favors.appleGiven = true;
+          lines = npc.appleLines;
+          this._showToast('Jeetu the cow loved the crisp orchard apple!');
+        }
+        if (this.chapterId === 'ch3' && !this.flags.hasSilverKey) {
+          this.venue.syncClueMarkers(this.inspectedClues, 'ch3', false);
+        }
+      }
+      if (npc.id === 'meera') {
+        this.venue.setDoorOpen('door_kitchen', true, -1.45);
+      }
+      this.activeDialogue = {
+        npcId: npc.id,
+        name: npc.name,
+        role: npc.role,
+        lines,
+        index: 0,
+        choices: firstTime ? (npc.choices || null) : null,
+        pressLine: npc.pressLine || null,
+        contradictionClues: npc.contradictionClues || null,
+        hasPressed: false,
+      };
+      this.state = M_STATES.DIALOGUE;
+      this._persistSave();
+      this._emit(true);
+    }
+  }
+
+  closeInspect() {
+    this.audio.playClick();
+    this.activeClue = null;
+    this.state = M_STATES.PLAYING;
+    // Automatically open corridor once player has enough kitchen clues + spoke to Rohan
+    if (this.chapterId === 'ch1' && !this.flags.kitchenContradictionSolved) {
+      const kCount = ['frosting_smear', 'broken_seal', 'fridge_alarm_log'].filter((id) => this.inspectedClues.has(id)).length;
+      if (kCount >= 2 && this.talkedNpcs.has('chef_rohan')) {
+        this.venue.setDoorOpen('door_corridor', true, -1.45);
+        this._showToast('Kitchen contradiction ready! Open your Notebook (N) to confront Chef Rohan.');
+      }
+    }
+    if (this.chapterId === 'ch2' && this.inspectedClues.has('cctv_log')) {
+      this.venue.setDoorOpen('door_garden', true, -1.45);
+    }
+    this._emit(true);
+  }
+
+  advanceDialogue() {
+    if (!this.activeDialogue) return;
+    this.audio.playClick();
+    if (this.activeDialogue.index + 1 < this.activeDialogue.lines.length) {
+      this.activeDialogue.index++;
+      this._emit(true);
+      return;
+    }
+    const npcId = this.activeDialogue.npcId;
+    this.activeDialogue = null;
+    if (this._finalePhase === 'talk') {
+      this._finalePhase = 'hug';
+      this._finaleTimer = 0;
+      this.state = M_STATES.FINALE_CUTSCENE;
+      this.audio.startRooftopMusic();
+      this._emit(true);
+      return;
+    }
+    this.state = M_STATES.PLAYING;
+    if (npcId === 'chef_rohan' && !this.flags.kitchenContradictionSolved) {
+      const kCount = ['frosting_smear', 'broken_seal', 'fridge_alarm_log'].filter((id) => this.inspectedClues.has(id)).length;
+      if (kCount >= 2) this._showToast('Open your Notebook (N) to compare Chef Rohan’s denial with the evidence.');
+    }
+    if (npcId === 'chef_rohan' && this.flags.kitchenContradictionSolved) {
+      this.venue.setDoorOpen('door_corridor', true, -1.45);
+      this._showToast('Service Corridor unlocked. Follow the damp trolley tracks north!');
+    }
+    this._emit(true);
+  }
+
+  pickDialogueChoice(choice) {
+    if (!this.activeDialogue) return;
+    this.audio.playClick();
+    this.activeDialogue.lines = [...this.activeDialogue.lines, { speaker: this.activeDialogue.name, text: choice.reply }];
+    this.activeDialogue.choices = null;
+    this.activeDialogue.index = this.activeDialogue.lines.length - 1;
+    this._emit(true);
+  }
+
+  _startRooftopFinale() {
+    this._finalePhase = 'talk';
+    this._finaleTimer = 0;
+    this.player.x = 0; this.player.z = 0.6; this.player.y = 9.8; this.player.yaw = Math.PI;
+    this.jaiuuRig.root.position.set(0, 9.8, -0.6);
+    this.jaiuuRig.root.rotation.y = 0;
+    this.state = M_STATES.DIALOGUE;
+    this.activeDialogue = {
+      npcId: 'jaiuu',
+      name: 'Jaiuu',
+      role: 'Very Guilty Best Friend',
+      lines: FINALE_EXCHANGE,
+      index: 0,
+      choices: null,
+    };
+    this._emit(true);
+  }
+
+  blowCandles() {
+    if (!this.candlesLit) return;
+    this.candlesLit = false;
+    this.audio.playBlowCandle();
+    this.audio.playBirthdayMelody();
+    this._finalePhase = 'slice';
+    this.state = M_STATES.FINALE_SLICE;
+    this._emit(true);
+  }
+
+  cutFirstSlice() {
+    if (this.cakeSliced) return;
+    this.cakeSliced = true;
+    this.audio.playCakeSlice();
+    this.audio.playFirework();
+    this.flags.finaleComplete = true;
+    this.chapterId = 'explore';
+    this._finalePhase = 'done';
+    this.state = M_STATES.FINALE_CARD;
+    this._persistSave();
+    this._emit(true);
+  }
+
+  enterExploreMode() {
+    this.audio.playClick();
+    this.state = M_STATES.PLAYING;
+    this.audio.startRooftopMusic();
+    this._showToast('Relaxed Exploration Mode unlocked — jump between any room from Rooms.');
+    this._emit(true);
+  }
+
+  _resolveCollisions(nx, nz, curY) {
+    const r = 0.42;
+    let x = nx;
+    let z = nz;
+    for (const c of this.venue.colliders) {
+      if (curY + 1.6 < c.y0 || curY > c.y1) continue;
+      // Skip unlocked Prep door opening
+      if (c.tag === 'door_prep') continue;
+      const cx = THREE.MathUtils.clamp(x, c.x0, c.x1);
+      const cz = THREE.MathUtils.clamp(z, c.z0, c.z1);
+      const dx = x - cx;
+      const dz = z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < r) {
+        if (dist > 0.0001) {
+          x = cx + (dx / dist) * r;
+          z = cz + (dz / dist) * r;
+        } else {
+          x += r;
+        }
+      }
+    }
+    return { x, z };
+  }
+
+  _resolveVehicleCollisions(nx, nz, v) {
+    const r = v.spec.radius;
+    let x = THREE.MathUtils.clamp(nx, -73.5, 74.5);
+    let z = THREE.MathUtils.clamp(nz, -18.5, 77.5);
+    // Keep vehicles out of deep canal water outside the limestone arch bridge (x: 54..66, z: 26..34)
+    const onBridge = z >= 25.4 && z <= 34.6;
+    if (!onBridge && x > 54.0 - r && x < 66.0 + r && z > 11.0 && z < 52.5) {
+      if (v.x <= 54.0 - r + 0.5) x = 54.0 - r;
+      else if (v.x >= 66.0 + r - 0.5) x = 66.0 + r;
+    }
+    for (const c of this.venue.colliders) {
+      if (c.y0 > 2.2 || c.y1 < 0.25) continue;
+      const cx = THREE.MathUtils.clamp(x, c.x0, c.x1);
+      const cz = THREE.MathUtils.clamp(z, c.z0, c.z1);
+      const dx = x - cx;
+      const dz = z - cz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < r) {
+        if (dist > 0.0001) {
+          x = cx + (dx / dist) * r;
+          z = cz + (dz / dist) * r;
+        } else {
+          z += r;
+        }
+      }
+    }
+    // Soft bump separation from other parked vehicles
+    if (this.venue.vehicles) {
+      for (const other of this.venue.vehicles) {
+        if (other === v) continue;
+        const minD = r + other.spec.radius;
+        const dx = x - other.x;
+        const dz = z - other.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < minD && dist > 0.0001) {
+          x = other.x + (dx / dist) * minD;
+          z = other.z + (dz / dist) * minD;
+        }
+      }
+    }
+    return { x, z };
+  }
+
+  _updateDriving(dt) {
+    const v = this.activeVehicle;
+    const sp = v.spec;
+    const throttle = Math.max(this.driveInput.throttle || 0, this.keys.w ? 1 : 0);
+    const brake = Math.max(this.driveInput.brake || 0, this.keys.s ? 1 : 0);
+    const rawSteer =
+      (this.keys.a ? 1 : 0) - (this.keys.d ? 1 : 0) + (this.driveInput.steer || 0);
+    const steerTarget = THREE.MathUtils.clamp(rawSteer, -1, 1);
+    const handbrake = Boolean(this.driveInput.handbrake || this.keys.space);
+
+    v.steer = THREE.MathUtils.damp(v.steer, steerTarget, 10, dt);
+
+    // Longitudinal acceleration, braking, reverse, rolling resistance
+    if (handbrake) {
+      const drop = sp.brakeDecel * 1.15 * dt;
+      if (Math.abs(v.speed) <= drop) v.speed = 0;
+      else v.speed -= Math.sign(v.speed) * drop;
+    } else if (throttle > 0.05 && brake < 0.05) {
+      if (v.speed < 0) v.speed += sp.brakeDecel * dt;
+      else v.speed += sp.accel * throttle * dt;
+    } else if (brake > 0.05 && throttle < 0.05) {
+      if (v.speed > 0.4) v.speed -= sp.brakeDecel * brake * dt;
+      else v.speed -= sp.accel * 0.52 * brake * dt;
+    } else {
+      // Natural drag & coasting
+      v.speed *= Math.exp(-1.9 * dt);
+      if (Math.abs(v.speed) < 0.08) v.speed = 0;
+    }
+    v.speed = THREE.MathUtils.clamp(v.speed, -sp.reverseSpeed, sp.maxSpeed);
+
+    // Steering angular velocity scales smoothly with vehicle speed (tighter drift on handbrake)
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(v.speed) / 4.2, 0, 1);
+    const dirSign = v.speed >= -0.05 ? 1 : -1;
+    const driftBoost = handbrake && Math.abs(v.speed) > 3 ? 1.48 : 1.0;
+    const yawRate = v.steer * sp.turnRate * speedFactor * dirSign * driftBoost;
+    v.yaw += yawRate * dt;
+
+    const nx = v.x + Math.sin(v.yaw) * v.speed * dt;
+    const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
+    const safe = this._resolveVehicleCollisions(nx, nz, v);
+    if (Math.hypot(safe.x - nx, safe.z - nz) > 0.04) {
+      v.speed *= 0.65;
+    }
+    v.x = safe.x;
+    v.z = safe.z;
+    v.group.position.set(v.x, 0, v.z);
+    v.group.rotation.y = v.yaw;
+
+    // Suspension pitch & roll + scooter lean into corners!
+    const pitchTarget = throttle > 0.1 && v.speed < sp.maxSpeed - 1 ? -0.032 : brake > 0.1 && v.speed > 1 ? 0.048 : 0;
+    const rollTarget =
+      sp.kind === 'scooter'
+        ? -v.steer * speedFactor * 0.22
+        : -v.steer * speedFactor * 0.052;
+    v.chassis.rotation.x = THREE.MathUtils.damp(v.chassis.rotation.x, pitchTarget, 7, dt);
+    v.chassis.rotation.z = THREE.MathUtils.damp(v.chassis.rotation.z, rollTarget, 8, dt);
+
+    // Brake taillights crisp daylight highlight (no bloom/emissive glow!)
+    if (v.tailMat) {
+      v.tailMat.color.setHex(brake > 0.1 || handbrake ? 0xff2b2b : 0xa6161c);
+    }
+
+    // Mechanical front wheel steer, steering wheel turn & wheel spin
+    for (const fg of v.frontSteers) {
+      fg.rotation.y = v.steer * 0.42;
+    }
+    if (v.steeringWheel) {
+      v.steeringWheel.rotation.z = -v.steer * 1.15;
+    }
+    for (const w of v.wheels) {
+      const spinDir = w.flip ? -1 : 1;
+      w.spinGroup.rotation.x += (v.speed / w.radius) * dt * spinDir;
+    }
+    if (v.kickstand) {
+      v.kickstand.rotation.x = THREE.MathUtils.damp(v.kickstand.rotation.x, 1.35, 10, dt);
+    }
+
+    // Position Jeetu cleanly seated in driver cockpit / scooter saddle
+    const s = sp.seatPos;
+    const sinY = Math.sin(v.yaw);
+    const cosY = Math.cos(v.yaw);
+    this.player.x = v.x + s.x * cosY + s.z * sinY;
+    this.player.z = v.z - s.x * sinY + s.z * cosY;
+    this.player.y = s.y;
+    this.player.yaw = v.yaw;
+    this.player.speed = Math.abs(v.speed);
+
+    // Audio engine pitch & filter response
+    this.audio.updateEngine(Math.abs(v.speed) / sp.maxSpeed, throttle > 0.1);
+
+    // Zone updates while cruising town
+    const nextZone = this.venue.getZoneAt(this.player.x, 0.2, this.player.z);
+    if (nextZone !== this.zoneId) {
+      this.zoneId = nextZone;
+      this.audio.setZone(nextZone);
+      this._syncLightingForZone(nextZone, false);
+    }
+    this.nearby = null;
+  }
+
+  _updateMovement(dt) {
+    if (this.activeVehicle) {
+      this._updateDriving(dt);
+      return;
+    }
+    // Keep parked scooter kickstands dropped down cleanly
+    if (this.venue.vehicles) {
+      for (const v of this.venue.vehicles) {
+        if (v.kickstand) {
+          v.kickstand.rotation.x = THREE.MathUtils.damp(v.kickstand.rotation.x, 0, 10, dt);
+        }
+        if (v.tailMat) v.tailMat.color.setHex(0xa6161c);
+      }
+    }
+    let ix = this.joy.x;
+    let iz = -this.joy.y;
+    if (this.keys.a) ix -= 1;
+    if (this.keys.d) ix += 1;
+    if (this.keys.w) iz -= 1;
+    if (this.keys.s) iz += 1;
+
+    const len = Math.hypot(ix, iz);
+    if (len > 0.05 && (this.activeBenchView || this.carouselRide)) {
+      this.activeBenchView = null;
+      this.carouselRide = false;
+      this._emit(true);
+    }
+    const maxSpeed = this.keys.shift ? 6.6 : 4.2;
+    if (len > 0.01) {
+      ix /= Math.max(1, len);
+      iz /= Math.max(1, len);
+      const sinY = Math.sin(this.camYaw);
+      const cosY = Math.cos(this.camYaw);
+      const wx = ix * cosY + iz * sinY;
+      const wz = -ix * sinY + iz * cosY;
+
+      const nx = this.player.x + wx * maxSpeed * dt;
+      const nz = this.player.z + wz * maxSpeed * dt;
+      const safe = this._resolveCollisions(nx, nz, this.player.y);
+
+      // Keep locked prep room sealed until silver key found
+      let finalZ = safe.z;
+      if (!this.flags.hasSilverKey && this.player.y >= 3.5 && this.player.y < 7.5 && safe.x >= 17.3 && safe.x <= 20.7 && this.player.z >= -12.0 && safe.z < -11.45) {
+        finalZ = -11.45;
+      }
+      this.player.x = safe.x;
+      this.player.z = finalZ;
+      this.player.y = THREE.MathUtils.damp(
+        this.player.y,
+        this.venue.getGroundHeightAt(this.player.x, this.player.z, this.player.y),
+        12,
+        dt
+      );
+      const targetYaw = Math.atan2(wx, wz);
+      let dYaw = targetYaw - this.player.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.player.yaw += dYaw * Math.min(1, dt * 10);
+      this.player.speed = THREE.MathUtils.damp(this.player.speed, maxSpeed, 10, dt);
+
+      // Auto-open unlocked interior doors as Jeetu approaches
+      if (Math.hypot(this.player.x - -14.0, this.player.z - 8.0) < 3.4) this.venue.setDoorOpen('door_kitchen', true, -1.45);
+      if (Math.hypot(this.player.x - -11.0, this.player.z - -2.0) < 3.4 && (this.flags.kitchenContradictionSolved || this.chapterId !== 'prologue')) {
+        this.venue.setDoorOpen('door_corridor', true, -1.45);
+      }
+      if (Math.hypot(this.player.x - -12.0, this.player.z - -16.0) < 3.4) this.venue.setDoorOpen('door_garden', true, -1.45);
+
+      this._stepTimer += dt * (this.keys.shift ? 1.35 : 1.0);
+      if (this._stepTimer > 0.42) {
+        this._stepTimer = 0;
+        this.audio.playFootstep(ZONES[this.zoneId]?.surface || 'stone');
+      }
+    } else {
+      this.player.speed = THREE.MathUtils.damp(this.player.speed, 0, 10, dt);
+    }
+
+    const nextZone = this.venue.getZoneAt(this.player.x, this.player.y, this.player.z);
+    if (nextZone !== this.zoneId) {
+      this.zoneId = nextZone;
+      this.audio.setZone(nextZone);
+      this._syncLightingForZone(nextZone, false);
+      if (nextZone === 'rooftop' && !this.flags.finaleComplete) {
+        this.audio.startRooftopMusic();
+      }
+      this._persistSave();
+      this._emit(true);
+    }
+
+    this.nearby = this._findNearbyInteractable();
+  }
+
+  _updateFinaleChoreography(dt, t) {
+    if (this._finalePhase === 'hug') {
+      this._finaleTimer += dt;
+      // Align Jeetu & Jaiuu close face-to-face without intersecting
+      this.player.z = THREE.MathUtils.damp(this.player.z, -0.02, 5, dt);
+      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -0.66, 5, dt);
+      this.jeetuRig.animate(t, 0, true, true);
+      this.jaiuuRig.animate(t, false, true);
+      if (this._finaleTimer > 3.2) {
+        this._finalePhase = 'reveal';
+        this._finaleTimer = 0;
+      }
+    } else if (this._finalePhase === 'reveal') {
+      this._finaleTimer += dt;
+      this.player.z = THREE.MathUtils.damp(this.player.z, 0.4, 4, dt);
+      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -1.25, 4, dt);
+      this.jaiuuRig.root.position.x = THREE.MathUtils.damp(this.jaiuuRig.root.position.x, 1.35, 4, dt);
+      // Hidden friends step out warmly around the celebration table
+      this.friends.forEach((f) => {
+        f.curX = THREE.MathUtils.damp(f.curX, f.revealX, 3.0, dt);
+        f.curZ = THREE.MathUtils.damp(f.curZ, f.revealZ, 3.0, dt);
+        f.rig.root.position.set(f.curX, 9.8, f.curZ);
+        f.rig.root.rotation.y = Math.atan2(-f.curX, -2.0 - f.curZ);
+        f.rig.animate(t, false, true, false);
+      });
+      if (this._finaleTimer > 2.6) {
+        this._finalePhase = 'candles';
+        this.state = M_STATES.FINALE_CANDLES;
+        this._emit(true);
+      }
+    }
+  }
+
+  _updateCamera(dt, t) {
+    if (this.state === M_STATES.TITLE) {
+      const sway = this.settings.reducedMotion ? 0 : Math.sin(t * 0.22) * 3.5;
+      _camDesired.set(4.5 + sway, 4.4, 38.5);
+      _camLook.set(0, 3.8, 17.5);
+    } else if (this.state === M_STATES.PHOTO_BOOTH) {
+      _camDesired.set(15.6, 1.85, -26.2);
+      _camLook.set(19.6, 1.25, -29.0);
+    } else if (this.state === M_STATES.INSPECT && this.activeClue) {
+      const c = this.activeClue;
+      const off = c.camOffset || { x: 1.5, y: 1.4, z: 1.8 };
+      _camDesired.set(c.x + off.x, c.y + off.y, c.z + off.z);
+      _camLook.set(c.x, c.y + 0.12, c.z);
+    } else if (this.state === M_STATES.FINALE_CUTSCENE || this.state === M_STATES.FINALE_CANDLES || this.state === M_STATES.FINALE_SLICE || this.state === M_STATES.FINALE_CARD) {
+      if (this._finalePhase === 'hug') {
+        _camDesired.set(3.4, 11.4, 1.8);
+        _camLook.set(0, 11.0, -0.3);
+      } else {
+        _camDesired.set(4.6, 12.6, 5.2);
+        _camLook.set(0, 10.9, -2.0);
+      }
+    } else if (this.carouselRide) {
+      const a = t * 0.42 * this.carouselSpeed;
+      _camDesired.set(-4.0 + Math.cos(a) * 11.2, 3.2, 66.5 + Math.sin(a) * 11.2);
+      _camLook.set(-4.0, 2.35, 66.5);
+    } else if (this.activeBenchView) {
+      const b = this.activeBenchView;
+      _camDesired.set(b.x + b.camOff.x, b.camOff.y, b.z + b.camOff.z);
+      _camLook.set(b.look.x, b.look.y, b.look.z);
+    } else if (this.activeVehicle) {
+      const v = this.activeVehicle;
+      const isCar = v.spec.kind === 'supercar';
+      const sinY = Math.sin(v.yaw);
+      const cosY = Math.cos(v.yaw);
+      if (this.vehicleCamMode === 'cockpit') {
+        const s = v.spec.seatPos;
+        const eyeY = isCar ? 1.06 : 1.38;
+        _camDesired.set(
+          v.x + s.x * cosY + (s.z - 0.14) * sinY,
+          eyeY,
+          v.z - s.x * sinY + (s.z - 0.14) * cosY
+        );
+        _camLook.set(
+          v.x + sinY * 14,
+          isCar ? 0.96 : 1.18,
+          v.z + cosY * 14
+        );
+      } else {
+        const chaseDist = isCar ? 6.8 : 4.6;
+        const chaseH = isCar ? 2.45 : 2.15;
+        _camDesired.set(
+          v.x - sinY * chaseDist,
+          chaseH,
+          v.z - cosY * chaseDist
+        );
+        _camLook.set(
+          v.x + sinY * 2.4,
+          isCar ? 0.95 : 1.02,
+          v.z + cosY * 2.4
+        );
+      }
+      const targetFov = 56 + (Math.abs(v.speed) / v.spec.maxSpeed) * 9.5;
+      if (Math.abs(this.camera.fov - targetFov) > 0.08) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
+        this.camera.updateProjectionMatrix();
+      }
+    } else {
+      if (Math.abs(this.camera.fov - 56) > 0.08) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 56, 6, dt);
+        this.camera.updateProjectionMatrix();
+      }
+      // Third-person camera with wall pull-in collision check
+      const dist = this.camDist;
+      _camLook.set(this.player.x, this.player.y + 1.52, this.player.z);
+      _camDesired.set(
+        _camLook.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
+        _camLook.y + Math.sin(this.camPitch) * dist + 0.45,
+        _camLook.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
+      );
+      // Sample line toward camera against camera-blocking colliders
+      _rayDir.subVectors(_camDesired, _camLook);
+      const steps = 10;
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        const sx = _camLook.x + _rayDir.x * f;
+        const sy = _camLook.y + _rayDir.y * f;
+        const sz = _camLook.z + _rayDir.z * f;
+        const blocked = this.venue.colliders.some(
+          (c) => c.blockCam && sx >= c.x0 && sx <= c.x1 && sz >= c.z0 && sz <= c.z1 && sy >= c.y0 && sy <= c.y1
+        );
+        if (blocked) {
+          const safeF = Math.max(0.28, (i - 1) / steps);
+          _camDesired.copy(_camLook).addScaledVector(_rayDir, safeF);
+          break;
+        }
+      }
+    }
+
+    const lam = this.settings.reducedMotion ? 16 : 7.5;
+    this.camera.position.lerp(_camDesired, 1 - Math.exp(-lam * dt));
+    this._curCamLook.lerp(_camLook, 1 - Math.exp(-lam * dt));
+    this.camera.lookAt(this._curCamLook);
+
+    // Keep tight directional shadow frustum following Jeetu
+    this.sun.target.position.set(this.player.x, this.player.y, this.player.z);
+    this.sun.position.set(this.player.x + 18, this.player.y + 28, this.player.z + 22);
+  }
+
+  _tick = () => {
+    if (this._disposed) return;
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this._lastTime) / 1000));
+    this._lastTime = now;
+    this._elapsed += dt;
+    const t = this._elapsed;
+
+    if (this._toastTimer > 0) {
+      this._toastTimer -= dt;
+      if (this._toastTimer <= 0) {
+        this.toast = null;
+        this._emit(true);
+      }
+    }
+
+    if (this.state === M_STATES.PLAYING) {
+      this._updateMovement(dt);
+    }
+    this._updateFinaleChoreography(dt, t);
+
+    // Sync character transforms & animations
+    this.jeetuRig.root.position.set(this.player.x, this.player.y, this.player.z);
+    this.jeetuRig.root.rotation.y = this.player.yaw;
+    if (this._finalePhase !== 'hug') {
+      const pose = this.activeVehicle
+        ? this.activeVehicle.spec.kind === 'supercar'
+          ? 'drive_car'
+          : 'drive_scooter'
+        : 'normal';
+      this.jeetuRig.animate(t, this.player.speed, true, false, pose);
+    }
+    if (this._finalePhase !== 'hug') {
+      this.jaiuuRig.animate(t, false, false);
+    }
+    this.cowRig.animate(t, 0, 0, false, 4.0);
+    this.npcs.forEach(({ rig, data }) => {
+      const talking = this.state === M_STATES.DIALOGUE && this.activeDialogue?.npcId === data.id;
+      rig.animate(t, talking, false, false);
+    });
+    if (this._finalePhase === 'none') {
+      this.friends.forEach((f) => f.rig.animate(t, false, false, false));
+    }
+
+    const confettiActive = this.cakeSliced || this._finalePhase === 'done';
+    this.venue.update(dt, t, 0, this.candlesLit, confettiActive);
+    this._updateCamera(dt, t);
+
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.error('[MysteryEngine] Render frame failed:', err);
+      this._disposed = true;
+      return;
+    }
+
+    this._emit(false);
+
+    if (this.isSoftwareGl) {
+      const gl = this.renderer.getContext();
+      if (!gl || typeof gl.fenceSync !== 'function') {
+        this._frameId = window.setTimeout(this._tick, 90);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      if (!sync) {
+        this._frameId = window.setTimeout(this._tick, 90);
+        return;
+      }
+      const started = performance.now();
+      const poll = () => {
+        if (this._disposed) {
+          try { gl.deleteSync(sync); } catch {}
+          return;
+        }
+        let st;
+        try {
+          st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        } catch {
+          try { gl.deleteSync(sync); } catch {}
+          this._frameId = window.setTimeout(this._tick, 90);
+          return;
+        }
+        if (st === gl.UNSIGNALED && performance.now() - started < 1500) {
+          this._frameId = window.setTimeout(poll, 10);
+        } else {
+          try { gl.deleteSync(sync); } catch {}
+          this._frameId = window.setTimeout(this._tick, 80);
+        }
+      };
+      this._frameId = window.setTimeout(poll, 10);
+    } else {
+      this._frameId = requestAnimationFrame(this._tick);
+    }
+  };
+
+  _emit(force) {
+    if (!this.onSnapshot) return;
+    const hz = this.activeVehicle ? 10 : 6;
+    if (!force && Math.floor(this._elapsed * hz) === this._lastEmitTick) return;
+    this._lastEmitTick = Math.floor(this._elapsed * hz);
+    const ch = CHAPTERS.find((c) => c.id === this.chapterId) || CHAPTERS[0];
+    this.onSnapshot({
+      state: this.state,
+      chapter: ch,
+      zone: ZONES[this.zoneId] || ZONES.street,
+      hasSave: Boolean(this.hasSave),
+      nearby: this.nearby,
+      activeClue: this.activeClue,
+      activeDialogue: this.activeDialogue,
+      inspectedClues: [...this.inspectedClues],
+      talkedNpcs: [...this.talkedNpcs],
+      flags: { ...this.flags },
+      timelineEntries: [...this.timelineEntries],
+      envelopeOpened: this.envelopeOpened,
+      puzzles: { ...this.puzzles },
+      favors: { ...this.favors },
+      deductionLinks: [...this.deductionLinks],
+      photoFrames: [...this.photoFrames],
+      collectedStamps: [...this.collectedStamps],
+      wardrobe: { ...this.wardrobe },
+      playerPos: { x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw },
+      photoMode: this.photoMode,
+      activeBenchView: this.activeBenchView,
+      carouselRide: this.carouselRide,
+      carouselSpeed: this.carouselSpeed,
+      activeVehicle: this.activeVehicle
+        ? {
+            id: this.activeVehicle.spec.id,
+            kind: this.activeVehicle.spec.kind,
+            name: this.activeVehicle.spec.name,
+            subtitle: this.activeVehicle.spec.subtitle,
+            plate: this.activeVehicle.spec.plate,
+            bodyColor: this.activeVehicle.spec.bodyColor,
+            speedKmh: Math.round(Math.abs(this.activeVehicle.speed) * (this.activeVehicle.spec.kind === 'supercar' ? 11.2 : 6.2)),
+            maxKmh: Math.round(this.activeVehicle.spec.maxSpeed * (this.activeVehicle.spec.kind === 'supercar' ? 11.2 : 6.2)),
+            rpmRatio: Math.min(1, Math.abs(this.activeVehicle.speed) / this.activeVehicle.spec.maxSpeed),
+            gear:
+              this.activeVehicle.speed < -0.4
+                ? 'R'
+                : Math.abs(this.activeVehicle.speed) < 0.35
+                ? 'N'
+                : this.activeVehicle.spec.kind === 'scooter'
+                ? 'D'
+                : String(Math.min(7, 1 + Math.floor((Math.abs(this.activeVehicle.speed) / this.activeVehicle.spec.maxSpeed) * 6.5))),
+            camMode: this.vehicleCamMode,
+            braking: Boolean(this.driveInput.brake > 0.1 || this.keys.s || this.driveInput.handbrake || this.keys.space),
+          }
+        : null,
+      vehiclesList: (this.venue?.vehicles || []).map((v) => ({
+        id: v.spec.id,
+        kind: v.spec.kind,
+        name: v.spec.name,
+        x: v.x,
+        z: v.z,
+        yaw: v.yaw,
+        bodyColor: v.spec.bodyColor,
+      })),
+      toast: this.toast,
+      muted: this.muted,
+      settings: { ...this.settings },
+      candlesLit: this.candlesLit,
+      cakeSliced: this.cakeSliced,
+    });
+  }
+
+  dispose() {
+    this._disposed = true;
+    cancelAnimationFrame(this._frameId);
+    clearTimeout(this._frameId);
+    window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    this.canvas.removeEventListener('pointerdown', this._onPtrDown);
+    window.removeEventListener('pointermove', this._onPtrMove);
+    window.removeEventListener('pointerup', this._onPtrUp);
+    this.canvas.removeEventListener('wheel', this._onWheel);
+    this.audio.dispose();
+    this.venue.dispose();
+    this.pbr.dispose();
+    this.envRT?.dispose();
+    this.renderer.dispose();
+  }
+}

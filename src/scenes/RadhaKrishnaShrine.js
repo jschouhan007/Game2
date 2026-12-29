@@ -417,15 +417,40 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
   crestSpire.position.set(0, 5.8, -2.8);
   g.add(backdrop, backdropArch, altar, altarTrim, lowerTrim, backArch, archCrest, crestGem, crestSpire);
 
-  // Pearl & ruby beaded studs along the golden arch
+  // Pearl, ruby & emerald beaded studs + scalloped gold cusps along the golden arch
   for (let i = 1; i <= 15; i++) {
     const a = (i / 16) * Math.PI;
     const ax = Math.cos(a) * 2.92;
     const ay = 2.3 + Math.sin(a) * 2.92;
-    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 7), i % 2 === 0 ? pearlMat : rubyMat);
+    const bead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.088, 7, 7),
+      i % 3 === 0 ? emeraldMat : i % 2 === 0 ? pearlMat : rubyMat
+    );
     bead.position.set(ax, ay, -2.66);
     g.add(bead);
+    if (i % 2 === 1) {
+      const cusp = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 6), goldMat);
+      cusp.position.set(Math.cos(a) * 3.12, 2.3 + Math.sin(a) * 3.12, -2.82);
+      cusp.rotation.z = a - Math.PI / 2;
+      g.add(cusp);
+    }
   }
+  // Ornate twin golden Peacock (Mayura) finials perched atop the shrine arch shoulders
+  [-2.62, 2.62].forEach((px) => {
+    const dir = px > 0 ? -1 : 1;
+    const pBody = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), goldMat);
+    pBody.scale.set(0.85, 0.9, 1.25);
+    pBody.position.set(px, 3.65, -2.72);
+    const pNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 0.26, 8), goldMat);
+    pNeck.position.set(px + dir * 0.08, 3.85, -2.68);
+    pNeck.rotation.z = dir * -0.45;
+    const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), goldMat);
+    pHead.position.set(px + dir * 0.14, 3.98, -2.65);
+    const pTail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 6), emeraldMat);
+    pTail.position.set(px - dir * 0.18, 3.55, -2.76);
+    pTail.rotation.z = dir * 1.1;
+    g.add(pBody, pNeck, pHead, pTail);
+  });
 
   // Hanging marigold garland across the top of the shrine arch
   addFloralGarland(
@@ -480,16 +505,29 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
     const payal = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.022, 6, 12), goldMat);
     payal.rotation.x = Math.PI / 2;
     payal.position.set(fx, 0.34, idx === 0 ? -0.01 : 0.16);
+    // Tiny golden ghungroo anklet bells
+    for (let gi = 0; gi < 5; gi++) {
+      const ga = (gi / 5) * Math.PI * 2;
+      const gh = new THREE.Mesh(new THREE.SphereGeometry(0.022, 5, 5), goldMat);
+      gh.position.set(fx + Math.cos(ga) * 0.1, 0.31, (idx === 0 ? -0.01 : 0.16) + Math.sin(ga) * 0.1);
+      kGroup.add(gh);
+    }
     kGroup.add(foot, payal);
   });
 
-  // Gently swayed upper torso + kamarbandh waist belt
+  // Gently swayed upper torso + beaded kamarbandh waist belt
   const kTorso = new THREE.Group();
   kTorso.position.set(-0.03, 1.38, 0);
   kTorso.rotation.z = -0.06;
   const kBelt = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.042, 8, 18), goldMat);
   kBelt.rotation.x = Math.PI / 2;
   kBelt.position.y = 0.02;
+  for (let ki = 0; ki < 10; ki++) {
+    const ka = (ki / 10) * Math.PI * 2;
+    const kb = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 5), ki % 2 === 0 ? pearlMat : rubyMat);
+    kb.position.set(Math.cos(ka) * 0.285, -0.02, Math.sin(ka) * 0.285);
+    kTorso.add(kb);
+  }
   const kChest = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.23, 0.88, 16), kSkin);
   kChest.position.y = 0.44;
   // Layered pearl/gold necklaces (Haar)
@@ -551,7 +589,7 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
   kArmR.add(kARMesh, kARBangle, kRHand);
   kTorso.add(kArmL, kArmR);
 
-  // Ornate Bansuri flute with gold rings & hanging silk tassel
+  // Ornate Bansuri flute with gold rings, finger holes & hanging silk tassel with pearl bead
   const fluteGroup = new THREE.Group();
   fluteGroup.position.set(0.24, 0.86, 0.34);
   fluteGroup.rotation.z = -0.16;
@@ -564,9 +602,17 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
     band.position.x = fx;
     fluteGroup.add(band);
   });
-  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.24, 8), kScarfMat);
-  tassel.position.set(0.68, -0.12, 0);
-  fluteGroup.add(tassel);
+  const holeMat = new THREE.MeshBasicMaterial({ color: 0x261508 });
+  [-0.36, -0.26, -0.08, 0.04, 0.24, 0.34].forEach((hx) => {
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.012, 8), holeMat);
+    hole.position.set(hx, 0, 0.036);
+    fluteGroup.add(hole);
+  });
+  const tBead = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), pearlMat);
+  tBead.position.set(0.68, -0.02, 0);
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.25, 8), kScarfMat);
+  tassel.position.set(0.68, -0.14, 0);
+  fluteGroup.add(tBead, tassel);
   kTorso.add(fluteGroup);
 
   // Sculpted Head, Hair Curls, Makar Kundal Earrings, Tiered Crown & Painted Morpankh
@@ -648,12 +694,18 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
     emissiveIntensity: 0.2,
   });
 
-  // Flared embroidered silk lehenga + lower zari border trim
+  // Flared embroidered silk lehenga + lower zari border trim + shimmering pearl/gold hem drops
   const rSkirt = new THREE.Mesh(new THREE.ConeGeometry(0.54, 1.24, 24), rLehengaMat);
   rSkirt.position.y = 0.86;
   const rHemBorder = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.045, 8, 26), goldMat);
   rHemBorder.rotation.x = Math.PI / 2;
   rHemBorder.position.y = 0.28;
+  for (let zi = 0; zi < 16; zi++) {
+    const za = (zi / 16) * Math.PI * 2;
+    const zDrop = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 5), zi % 2 === 0 ? pearlMat : goldMat);
+    zDrop.position.set(Math.cos(za) * 0.535, 0.34, Math.sin(za) * 0.535);
+    rGroup.add(zDrop);
+  }
   rGroup.add(rSkirt, rHemBorder);
 
   const rTorso = new THREE.Group();
@@ -662,6 +714,12 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
   const rWaistBelt = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 8, 18), goldMat);
   rWaistBelt.rotation.x = Math.PI / 2;
   rWaistBelt.position.y = 0.04;
+  for (let ri = 0; ri < 10; ri++) {
+    const ra = (ri / 10) * Math.PI * 2;
+    const rb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), ri % 2 === 0 ? pearlMat : emeraldMat);
+    rb.position.set(Math.cos(ra) * 0.255, 0.0, Math.sin(ra) * 0.255);
+    rTorso.add(rb);
+  }
   const rCholi = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.21, 0.78, 16), rCholiMat);
   rCholi.position.y = 0.44;
   // Choker + long ruby pearl Rani Haar
@@ -774,7 +832,7 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
   rGroup.add(rTorso);
   g.add(rGroup);
 
-  // 2. Flower Offering Thali at their lotus feet
+  // 2. Flower Offering Thali & Brass Bowl of Saffron Motichoor Laddoos at their lotus feet!
   const thali = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.06, 18), goldMat);
   thali.position.set(0, 1.54, -1.16);
   g.add(thali);
@@ -788,6 +846,19 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
     const fl = new THREE.Mesh(new THREE.SphereGeometry(0.068, 7, 6), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 }));
     fl.position.set(ox, 1.6, oz);
     g.add(fl);
+  });
+  const bhogBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.14, 16), goldMat);
+  bhogBowl.position.set(1.12, 1.58, -1.06);
+  g.add(bhogBowl);
+  const laddooMat = new THREE.MeshStandardMaterial({ color: 0xf58216, roughness: 0.56 });
+  [
+    [0, 0, 0], [0.14, 0, 0.05], [-0.14, 0, 0.05], [0, 0, -0.14], [0, 0.12, -0.02],
+  ].forEach(([lx, ly, lz]) => {
+    const ld = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), laddooMat);
+    ld.position.set(1.12 + lx, 1.68 + ly, -1.06 + lz);
+    const pista = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.015, 0.02), emeraldMat);
+    pista.position.set(1.12 + lx, 1.77 + ly, -1.06 + lz);
+    g.add(ld, pista);
   });
 
   // 3. Brass incense holder with gently rising fragrant agarbatti smoke wisps
@@ -837,3 +908,188 @@ export function buildRadhaKrishnaShrine(g, { isRadhaKrishna = true, marbleMat, m
   altarUplight.position.set(0, 2.2, -0.35);
   g.add(sanctKey, altarUplight);
 }
+
+/**
+ * Detailed sculpted Kundeshwar Mahadev Shivling Shrine (open-front walk-in temple in Betma).
+ * Features black basalt Shivling on marble Jaladhari/Yoni base, Tripundra chandan tilak,
+ * coiled bronze Nag serpent hood, brass Trishul, overhead dripping copper Abhishek Kalash,
+ * marigold/belpatra ring, flickering diyas, incense wisps, and resting Nandi bull facing sanctum.
+ */
+export function buildShivlingShrine(g, { marbleMat, animatedProps }) {
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf0be4a,
+    roughness: 0.22,
+    metalness: 0.88,
+    emissive: 0x5c3a04,
+    emissiveIntensity: 0.22,
+  });
+  const copperMat = new THREE.MeshStandardMaterial({
+    color: 0xc26d3c,
+    roughness: 0.28,
+    metalness: 0.82,
+  });
+  const basaltMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1d24,
+    roughness: 0.24,
+    metalness: 0.18,
+  });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+  const chandanMat = new THREE.MeshBasicMaterial({ color: 0xfefce8 });
+  const kumkumMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+  const belMat = new THREE.MeshStandardMaterial({ color: 0x1f6b36, roughness: 0.6 });
+  const marigoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.62 });
+
+  // Deep sanctum backdrop panel with subtle Shiva aura arch
+  const backPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(5.8, 4.4, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x3b1d17, roughness: 0.78 })
+  );
+  backPanel.position.set(0, 3.0, -3.15);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.14, 10, 32, Math.PI), goldMat);
+  arch.position.set(0, 2.2, -2.9);
+  g.add(backPanel, arch);
+
+  // Raised circular marble vedi platform
+  const vedi = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.98, 0.72, 24), marbleMat);
+  vedi.position.set(0, 0.62, -1.65);
+  const vediTrim = new THREE.Mesh(new THREE.TorusGeometry(1.76, 0.06, 8, 28), goldMat);
+  vediTrim.rotation.x = Math.PI / 2;
+  vediTrim.position.set(0, 0.98, -1.65);
+  g.add(vedi, vediTrim);
+
+  // Ornate Yoni / Jaladhari spouted base facing right (+X)
+  const yoniBase = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.72, 0.52, 24), basaltMat);
+  yoniBase.position.set(0, 1.24, -1.65);
+  const yoniRim = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.075, 8, 24), goldMat);
+  yoniRim.rotation.x = Math.PI / 2;
+  yoniRim.position.set(0, 1.48, -1.65);
+  const spout = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.18, 0.34), basaltMat);
+  spout.position.set(1.05, 1.38, -1.65);
+  g.add(yoniBase, yoniRim, spout);
+
+  // Sculpted glossy black basalt Shivling + rounded dome top
+  const lingBody = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.41, 0.95, 24), basaltMat);
+  lingBody.position.set(0, 1.92, -1.65);
+  const lingTop = new THREE.Mesh(new THREE.SphereGeometry(0.38, 24, 16), basaltMat);
+  lingTop.position.set(0, 2.39, -1.65);
+  g.add(lingBody, lingTop);
+
+  // Classic white Tripundra three horizontal lines + red kumkum bindu facing front (+Z)
+  [2.16, 2.25, 2.34].forEach((ty) => {
+    const line = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.036, 0.04), chandanMat);
+    line.position.set(0, ty, -1.255);
+    g.add(line);
+  });
+  const bindu = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), kumkumMat);
+  bindu.position.set(0, 2.25, -1.23);
+  g.add(bindu);
+
+  // Marigold & Belpatra floral garland around base of the lingam
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const fl = new THREE.Mesh(
+      new THREE.SphereGeometry(0.095, 7, 6),
+      i % 3 === 0 ? belMat : marigoldMat
+    );
+    fl.position.set(Math.cos(a) * 0.62, 1.54, -1.65 + Math.sin(a) * 0.62);
+    g.add(fl);
+  }
+
+  // Coiled bronze Nag (serpent) rising behind & curving over the Shivling
+  const nagCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.36, 1.52, -1.96),
+    new THREE.Vector3(-0.26, 2.15, -2.14),
+    new THREE.Vector3(0, 2.85, -2.02),
+    new THREE.Vector3(0, 3.05, -1.65),
+  ]);
+  const nagBody = new THREE.Mesh(new THREE.TubeGeometry(nagCurve, 22, 0.075, 10, false), copperMat);
+  const nagHood = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), copperMat);
+  nagHood.scale.set(1.25, 1.05, 0.42);
+  nagHood.position.set(0, 3.02, -1.78);
+  g.add(nagBody, nagHood);
+
+  // Tall Brass Trishul (trident) with sacred red cloth tie on the left of the altar
+  const trishul = new THREE.Group();
+  trishul.position.set(-1.35, 1.0, -1.75);
+  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.046, 3.2, 8), goldMat);
+  staff.position.y = 1.6;
+  const centerProng = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.72, 6), goldMat);
+  centerProng.position.y = 3.48;
+  const sideBar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.036, 6, 14, Math.PI), goldMat);
+  sideBar.rotation.z = Math.PI;
+  sideBar.position.y = 3.22;
+  const lp = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.44, 6), goldMat);
+  lp.position.set(-0.24, 3.42, 0);
+  const rp = lp.clone();
+  rp.position.x = 0.24;
+  const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.05), kumkumMat);
+  ribbon.position.set(0.12, 2.38, 0.04);
+  ribbon.rotation.z = -0.35;
+  trishul.add(staff, centerProng, sideBar, lp, rp, ribbon);
+  g.add(trishul);
+
+  // Overhead suspended copper Abhishek Kalash dripping gleaming water droplets
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.65, 6), goldMat);
+  chain.position.set(0, 4.95, -1.65);
+  const kalashPot = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), copperMat);
+  kalashPot.scale.set(1, 0.88, 1);
+  kalashPot.position.set(0, 3.92, -1.65);
+  const kalashRim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.14, 0.18, 12), goldMat);
+  kalashRim.position.set(0, 4.22, -1.65);
+  g.add(chain, kalashPot, kalashRim);
+
+  // Falling Abhishek water drop animation using steamPlume-style loop
+  const dropMat = new THREE.MeshBasicMaterial({ color: 0xbfe7fb, transparent: true, opacity: 0.72, depthWrite: false });
+  const drop = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 7), dropMat);
+  drop.scale.set(0.75, 1.4, 0.75);
+  drop.position.set(0, 3.55, -1.65);
+  g.add(drop);
+  animatedProps.push({ type: 'waterDrop', mesh: drop, topY: 3.58, botY: 2.75, speed: 1.55 });
+
+  // Peaceful resting Nandi bull statue in white marble facing the Shivling!
+  const nandi = new THREE.Group();
+  nandi.position.set(0, 0.28, 0.95);
+  nandi.rotation.y = Math.PI;
+  const nBody = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 1.38), marbleMat);
+  nBody.position.y = 0.42;
+  const nHump = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), marbleMat);
+  nHump.position.set(0, 0.78, 0.28);
+  const nHead = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.68), marbleMat);
+  nHead.position.set(0, 0.68, 0.86);
+  nHead.rotation.x = 0.12;
+  [-0.22, 0.22].forEach((hx) => {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 6), goldMat);
+    horn.position.set(hx, 0.98, 0.72);
+    horn.rotation.z = hx > 0 ? -0.32 : 0.32;
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.14), marbleMat);
+    ear.position.set(hx * 1.4, 0.74, 0.68);
+    nandi.add(horn, ear);
+  });
+  const nGarland = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.048, 6, 12), marigoldMat);
+  nGarland.rotation.x = Math.PI / 2 - 0.3;
+  nGarland.position.set(0, 0.64, 0.54);
+  const nBase = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.22, 1.65), new THREE.MeshStandardMaterial({ color: 0xc9b79f, roughness: 0.78 }));
+  nBase.position.y = 0.11;
+  nandi.add(nBase, nBody, nHump, nHead, nGarland);
+  g.add(nandi);
+
+  // Flanking brass diya lampstands with flickering flames
+  [-1.95, 1.95].forEach((dx, idx) => {
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 0.88, 12), goldMat);
+    stand.position.set(dx, 0.7, -1.0);
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.12, 0.12, 12), goldMat);
+    dish.position.set(dx, 1.18, -1.0);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 7), flameMat);
+    flame.position.set(dx, 1.38, -1.0);
+    g.add(stand, dish, flame);
+    animatedProps.push({ type: 'flameFlicker', mesh: flame, baseScale: 1, phase: idx * 2.0 });
+  });
+
+  // Soft warm sanctuary lighting
+  const sanctKey = new THREE.PointLight(0xffdfb0, 6.2, 20, 1.3);
+  sanctKey.position.set(0, 3.85, 0.25);
+  const altarWarm = new THREE.PointLight(0xffc980, 3.6, 12, 1.35);
+  altarWarm.position.set(0, 1.95, -0.45);
+  g.add(sanctKey, altarWarm);
+}
+

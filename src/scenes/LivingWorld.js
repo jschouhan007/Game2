@@ -23,6 +23,7 @@ export class LivingWorld {
     this.buntings = [];
     this.traffic = [];
     this.skyBirds = [];
+    this.balloons = [];
     this.rainLines = null;
     this.rainPositions = null;
     this.weather = 'clear';
@@ -48,6 +49,7 @@ export class LivingWorld {
     this.buntings = [];
     this.traffic = [];
     this.skyBirds = [];
+    this.balloons = [];
     this.rainLines = null;
     this.rainPositions = null;
     if (scene && !this.group.parent) {
@@ -63,10 +65,13 @@ export class LivingWorld {
     this._buildVillagers(city);
     this._buildPigeons(city);
     this._buildSteamAndIncense(city);
-    this._buildAmbientMotes(city);
-    this._buildSwayingBunting(city);
-    this._buildStickyNotes(city, collectedNoteIds);
-    this._buildRingTraffic(city);
+    if (city.id !== 'test_town') {
+      this._buildAmbientMotes(city);
+      this._buildSwayingBunting(city);
+      this._buildStickyNotes(city, collectedNoteIds);
+      this._buildRingTraffic(city);
+      this._buildHandCarts(city);
+    }
     this._buildSkyBirds();
     this._buildRainStreaks();
   }
@@ -167,6 +172,123 @@ export class LivingWorld {
     }
   }
 
+  _buildHandCarts(city) {
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.86 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x3f2d21, roughness: 0.72 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.28, metalness: 0.8 });
+
+    const makeBaseCart = () => {
+      const c = new THREE.Group();
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 1.1), woodMat);
+      bed.position.y = 0.82;
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.14, 1.18), woodMat);
+      rim.position.y = 0.96;
+      const handleL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.75, 6), woodMat);
+      handleL.rotation.z = Math.PI / 2;
+      handleL.position.set(1.25, 0.86, -0.35);
+      const handleR = handleL.clone();
+      handleR.position.z = 0.35;
+      [-0.68, 0.68].forEach((wx) => {
+        const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 12), wheelMat);
+        wheel.position.set(wx, 0.36, 0.6);
+        const w2 = wheel.clone();
+        w2.position.z = -0.6;
+        c.add(wheel, w2);
+      });
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), woodMat);
+      legL.position.set(0.7, 0.36, 0.42);
+      const legR = legL.clone();
+      legR.position.z = -0.42;
+      c.add(bed, rim, handleL, handleR, legL, legR);
+      return c;
+    };
+
+    const spots =
+      city.id === 'khandwa'
+        ? [
+            { kind: 'flower', x: -13.2, z: -13.0, rotY: 0.5 },
+            { kind: 'balloon', x: 11.5, z: -12.5, rotY: -0.6 },
+            { kind: 'kulfi', x: -12.8, z: 13.0, rotY: 2.3 },
+          ]
+        : [
+            { kind: 'flower', x: -12.8, z: 12.2, rotY: 0.6 },
+            { kind: 'balloon', x: 13.2, z: 11.8, rotY: -0.5 },
+            { kind: 'kulfi', x: 12.8, z: -12.2, rotY: 2.5 },
+          ];
+
+    spots.forEach((sp, sIdx) => {
+      const cart = makeBaseCart();
+      if (sp.kind === 'flower') {
+        const cols = [0xf59e0b, 0xfb7185, 0xfacc15, 0xf472b6, 0xfffbeb];
+        for (let i = 0; i < 16; i++) {
+          const fl = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14 + (i % 2) * 0.03, 7, 6),
+            new THREE.MeshStandardMaterial({ color: cols[i % cols.length], roughness: 0.7 })
+          );
+          fl.position.set(-0.68 + (i % 4) * 0.44, 1.08 + Math.floor(i / 8) * 0.14, -0.34 + ((i >> 2) % 2) * 0.62);
+          cart.add(fl);
+        }
+        // Small canopy umbrella
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.85, 6), woodMat);
+        pole.position.set(0, 1.85, 0);
+        const shade = new THREE.Mesh(
+          new THREE.ConeGeometry(1.18, 0.42, 8),
+          new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.78 })
+        );
+        shade.position.set(0, 2.75, 0);
+        cart.add(pole, shade);
+      } else if (sp.kind === 'kulfi') {
+        // Terracotta Matka Kulfi pot draped in red damp cloth + striped umbrella
+        const matka = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.85 })
+        );
+        matka.position.set(-0.22, 1.32, 0);
+        const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.08, 12), brassMat);
+        lid.position.set(-0.22, 1.72, 0);
+        const bell = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 8), brassMat);
+        bell.position.set(0.62, 1.12, 0.25);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 6), brassMat);
+        pole.position.set(0.1, 1.85, 0);
+        const shade = new THREE.Mesh(
+          new THREE.ConeGeometry(1.22, 0.45, 8),
+          new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.7 })
+        );
+        shade.position.set(0.1, 2.78, 0);
+        cart.add(matka, lid, bell, pole, shade);
+      } else {
+        // Festive Balloon Cart with gently floating multi-colored balloons!
+        const bCols = [0xef4444, 0xfacc15, 0x3b82f6, 0xec4899, 0x10b981, 0xf97316];
+        const bPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.65, 6), woodMat);
+        bPole.position.set(0, 1.7, 0);
+        cart.add(bPole);
+        for (let b = 0; b < 6; b++) {
+          const ang = (b / 6) * Math.PI * 2;
+          const bx = Math.cos(ang) * 0.34;
+          const bz = Math.sin(ang) * 0.34;
+          const by = 2.68 + (b % 2) * 0.36;
+          const bal = new THREE.Mesh(
+            new THREE.SphereGeometry(0.24, 10, 9),
+            new THREE.MeshStandardMaterial({ color: bCols[b], roughness: 0.28 })
+          );
+          bal.scale.set(0.95, 1.12, 0.95);
+          bal.position.set(bx, by, bz);
+          cart.add(bal);
+          this.balloons.push({ mesh: bal, baseY: by, baseX: bx, phase: b * 1.1 + sIdx });
+        }
+      }
+      cart.position.set(sp.x, 0, sp.z);
+      cart.rotation.y = sp.rotY;
+      cart.traverse((m) => {
+        if (m.isMesh) {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+      });
+      this.group.add(cart);
+    });
+  }
+
   _buildRainStreaks() {
     const count = 260;
     const pos = new Float32Array(count * 6);
@@ -206,7 +328,9 @@ export class LivingWorld {
       { kurta: 0x15803d, pant: 0xf3e8d2, dup: 0xfb923c },
     ];
     const skinTones = [0xdba27c, 0xc88961, 0xe5b493, 0xb87852];
-    const count = city.id === 'eastwood' ? 5 : 6;
+    const walkingLines = city.walkingLines || [];
+    const walkingPaths = city.walkingPaths || null;
+    const count = walkingPaths ? walkingPaths.length : (city.id === 'eastwood' ? 5 : 6);
     for (let i = 0; i < count; i++) {
       const p = palettes[(i + city.act) % palettes.length];
       const v = new THREE.Group();
@@ -330,13 +454,51 @@ export class LivingWorld {
       const angle = (i / count) * Math.PI * 2 + 0.35;
       const dir = i % 2 === 0 ? 1 : -1;
       const speed = 0.075 + (i % 3) * 0.018;
-      v.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      const lineMeta = walkingLines[i % Math.max(1, walkingLines.length)] || {
+        name: `Townsperson ${i + 1}`,
+        role: 'Resident',
+        line: '“Namaste! Enjoy your walk through our town.”',
+      };
+      const pathCfg = walkingPaths ? walkingPaths[i] : null;
+      if (pathCfg) {
+        v.position.set(pathCfg.from.x, 0, pathCfg.from.z);
+      } else {
+        v.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      }
+      v.userData.isWalkingNPC = true;
+      v.userData.villagerIndex = i;
+      v.traverse((m) => {
+        if (m.isMesh) {
+          m.userData.isWalkingNPC = true;
+          m.userData.villagerIndex = i;
+        }
+      });
       this.group.add(v);
       this.villagers.push({
         mesh: v, lLeg, rLeg, lArm, rArm,
         radius, angle, dir, speed, phase: i * 1.7,
+        info: lineMeta,
+        pathCfg,
+        pathT: (i * 0.27) % 1,
+        pathDir: 1,
+        pauseTimer: 0,
+        faceX: 0,
+        faceZ: 0,
       });
     }
+  }
+
+  getVillagerPickables() {
+    return this.villagers.map((v) => v.mesh);
+  }
+
+  pauseVillager(index, playerX, playerZ, duration = 4.2) {
+    const v = this.villagers[index];
+    if (!v) return null;
+    v.pauseTimer = duration;
+    v.faceX = playerX;
+    v.faceZ = playerZ;
+    return v.info;
   }
 
   _buildPigeons(city) {
@@ -614,15 +776,39 @@ export class LivingWorld {
   }
 
   update(t, dt, player, isDashing, onBirdScatter) {
-    // 1. Strolling villagers around the promenade
+    // 1. Strolling villagers around the promenade or linear crossroad paths
     for (const v of this.villagers) {
-      v.angle += v.speed * v.dir * dt;
-      const x = Math.cos(v.angle) * v.radius;
-      const z = Math.sin(v.angle) * v.radius;
-      const tx = -Math.sin(v.angle) * v.dir;
-      const tz = Math.cos(v.angle) * v.dir;
-      v.mesh.position.set(x, 0, z);
-      v.mesh.rotation.y = Math.atan2(tx, tz);
+      if (v.pauseTimer > 0) {
+        v.pauseTimer = Math.max(0, v.pauseTimer - dt);
+        const dx = v.faceX - v.mesh.position.x;
+        const dz = v.faceZ - v.mesh.position.z;
+        v.mesh.rotation.y = Math.atan2(dx, dz);
+        v.lLeg.rotation.x *= 0.85;
+        v.rLeg.rotation.x *= 0.85;
+        v.lArm.rotation.x *= 0.85;
+        v.rArm.rotation.x = -0.35 + Math.sin(t * 6.0 + v.phase) * 0.14;
+        continue;
+      }
+      if (v.pathCfg) {
+        const len = Math.max(1, Math.hypot(v.pathCfg.to.x - v.pathCfg.from.x, v.pathCfg.to.z - v.pathCfg.from.z));
+        v.pathT += (v.pathCfg.speed / len) * v.pathDir * dt;
+        if (v.pathT >= 1) { v.pathT = 1; v.pathDir = -1; }
+        if (v.pathT <= 0) { v.pathT = 0; v.pathDir = 1; }
+        const x = v.pathCfg.from.x + (v.pathCfg.to.x - v.pathCfg.from.x) * v.pathT;
+        const z = v.pathCfg.from.z + (v.pathCfg.to.z - v.pathCfg.from.z) * v.pathT;
+        const tx = (v.pathCfg.to.x - v.pathCfg.from.x) * v.pathDir;
+        const tz = (v.pathCfg.to.z - v.pathCfg.from.z) * v.pathDir;
+        v.mesh.position.set(x, 0, z);
+        v.mesh.rotation.y = Math.atan2(tx, tz);
+      } else {
+        v.angle += v.speed * v.dir * dt;
+        const x = Math.cos(v.angle) * v.radius;
+        const z = Math.sin(v.angle) * v.radius;
+        const tx = -Math.sin(v.angle) * v.dir;
+        const tz = Math.cos(v.angle) * v.dir;
+        v.mesh.position.set(x, 0, z);
+        v.mesh.rotation.y = Math.atan2(tx, tz);
+      }
       const stride = Math.sin(t * 5.2 + v.phase) * 0.42;
       v.lLeg.rotation.x = stride;
       v.rLeg.rotation.x = -stride;
@@ -799,6 +985,12 @@ export class LivingWorld {
       const flap = Math.sin(t * 6.5 + sb.phase) * 0.45;
       sb.lW.rotation.z = flap;
       sb.rW.rotation.z = -flap;
+    }
+
+    // 10B. Gently bobbing festive balloons on hand-carts
+    for (const b of this.balloons) {
+      b.mesh.position.y = b.baseY + Math.sin(t * 2.1 + b.phase) * 0.1;
+      b.mesh.position.x = b.baseX + Math.cos(t * 1.5 + b.phase) * 0.05;
     }
 
     // 11. Light drizzle rain streaks when enabled

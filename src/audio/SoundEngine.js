@@ -20,6 +20,11 @@ export class SoundEngine {
     this.musicInterval = null;
     this.musicGain = null;
     this._musicStep = 0;
+    this.templeMusicInterval = null;
+    this.templeMusicGain = null;
+    this.templeDroneOscs = [];
+    this._templeStep = 0;
+    this._templeMusicActive = false;
     this.rainNoise = null;
     this.rainGain = null;
     this.weather = 'clear';
@@ -36,7 +41,11 @@ export class SoundEngine {
       this.ambienceGain.gain.setTargetAtTime(this.ambienceVol, this.ctx.currentTime, 0.1);
     }
     if (this.musicGain && this.ctx) {
-      this.musicGain.gain.setTargetAtTime(this.musicVol * 0.16, this.ctx.currentTime, 0.12);
+      const targetMusic = this._templeMusicActive ? 0.0 : this.musicVol * 0.16;
+      this.musicGain.gain.setTargetAtTime(targetMusic, this.ctx.currentTime, 0.12);
+    }
+    if (this.templeMusicGain && this.ctx) {
+      this.templeMusicGain.gain.setTargetAtTime(this._templeMusicActive ? this.musicVol * 0.32 : 0.0, this.ctx.currentTime, 0.15);
     }
     if (this.rainGain && this.ctx) {
       const targetRain = this.weather === 'drizzle' ? this.ambienceVol * 0.16 : 0;
@@ -73,9 +82,11 @@ export class SoundEngine {
     if (this.muted) {
       this.stopTrainChug();
       this.stopShiver();
+      this.stopTempleMusic(true);
       this._pauseAmbienceNodes();
     } else if (this.ambienceCityId) {
       this.startCityAmbience(this.ambienceCityId);
+      if (this._templeMusicActive) this.startTempleMusic();
     }
   }
 
@@ -396,6 +407,246 @@ export class SoundEngine {
     }, cfg.tempo);
   }
 
+  /**
+   * Plays a serene, devotional bansuri flute + tanpura drone + manjira instrumental
+   * inspired by the classic "Aarti Kunj Bihari Ki" bhajan mood when Jeetu enters a temple.
+   */
+  startTempleMusic() {
+    this._templeMusicActive = true;
+    this.stopTempleMusic(false);
+    this._templeMusicActive = true;
+    if (!this._ready() || this.muted || !this.ctx) return;
+
+    // Duck city music softly while inside the temple
+    if (this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.35);
+    }
+
+    const master = this.ctx.createGain();
+    master.gain.value = 0.0001;
+    master.connect(this.ctx.destination);
+    master.gain.linearRampToValueAtTime(Math.max(0.08, this.musicVol * 0.34), this.ctx.currentTime + 0.9);
+    this.templeMusicGain = master;
+    this._templeStep = 0;
+
+    // Warm Tanpura Drone (Sa - Pa - Sa, D3 - A3 - D4)
+    const droneFreqs = [146.83, 220.0, 293.66];
+    this.templeDroneOscs = droneFreqs.map((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const flt = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = idx === 1 ? 'triangle' : 'sawtooth';
+      osc.frequency.value = f;
+      flt.type = 'lowpass';
+      flt.frequency.value = 380 + idx * 110;
+      g.gain.value = idx === 0 ? 0.08 : 0.045;
+      osc.connect(flt).connect(g).connect(master);
+      osc.start();
+      return osc;
+    });
+
+    // Gentle Bansuri Flute phrasing inspired by "Aarti Kunj Bihari Ki" (D major / Raag Yaman-like devotional feel)
+    const Sa = 587.33; // D5
+    const Re = 659.25; // E5
+    const Ga = 739.99; // F#5
+    const Ma = 783.99; // G5
+    const Pa = 880.0;  // A5
+    const Dha = 987.77; // B5
+    const Ni = 1108.73; // C#6
+    const SaH = 1174.66; // D6
+    const SaL = 293.66;
+    const PaL = 440.0;
+    const DhaL = 493.88;
+    const NiL = 554.37;
+
+    const melody = [
+      // Phrase 1: "Aarti Kunj Bihari Ki"
+      { f: Sa, d: 0.55 }, { f: Sa, d: 0.35 }, { f: Re, d: 0.55 }, { f: Ga, d: 0.7 },
+      { f: Ma, d: 0.45 }, { f: Ga, d: 0.45 }, { f: Re, d: 0.5 }, { f: Sa, d: 0.8 },
+      // Phrase 2: "Shri Giridhar Krishna Murari Ki"
+      { f: PaL, d: 0.45 }, { f: DhaL, d: 0.45 }, { f: NiL, d: 0.45 }, { f: Sa, d: 0.65 },
+      { f: Re, d: 0.45 }, { f: Ga, d: 0.5 }, { f: Re, d: 0.5 }, { f: Sa, d: 0.9 },
+      // Phrase 3: Ascending devotional refrain
+      { f: Ga, d: 0.5 }, { f: Pa, d: 0.65 }, { f: Pa, d: 0.45 }, { f: Dha, d: 0.65 },
+      { f: Pa, d: 0.45 }, { f: Ma, d: 0.45 }, { f: Ga, d: 0.55 }, { f: Re, d: 0.75 },
+      // Phrase 4: Gentle return home
+      { f: Ga, d: 0.45 }, { f: Ma, d: 0.45 }, { f: Pa, d: 0.5 }, { f: Ga, d: 0.45 },
+      { f: Re, d: 0.5 }, { f: Sa, d: 0.5 }, { f: DhaL, d: 0.45 }, { f: SaL * 2, d: 1.05 },
+    ];
+
+    const beatMs = 460;
+    this.templeMusicInterval = window.setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.templeMusicGain || !this._templeMusicActive) return;
+      const step = this._templeStep++;
+      const note = melody[step % melody.length];
+      const now = this.ctx.currentTime;
+
+      // Expressive Bansuri flute voice (sine + gentle triangle breath + subtle vibrato)
+      if (note.f > 0) {
+        const flute = this.ctx.createOscillator();
+        const breath = this.ctx.createOscillator();
+        const lfo = this.ctx.createOscillator();
+        const lfoGain = this.ctx.createGain();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+
+        flute.type = 'sine';
+        breath.type = 'triangle';
+        flute.frequency.setValueAtTime(note.f * 0.985, now);
+        flute.frequency.exponentialRampToValueAtTime(note.f, now + 0.065);
+        breath.frequency.setValueAtTime(note.f, now);
+
+        lfo.frequency.value = 5.2;
+        lfoGain.gain.value = 5.5;
+        lfo.connect(lfoGain).connect(flute.frequency);
+
+        flt.type = 'lowpass';
+        flt.frequency.value = 1850;
+
+        const dur = Math.max(0.32, note.d * 0.92);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.34, now + 0.07);
+        g.gain.exponentialRampToValueAtTime(0.18, now + dur * 0.65);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.14);
+
+        const bg = this.ctx.createGain();
+        bg.gain.value = 0.08;
+        flute.connect(flt).connect(g).connect(this.templeMusicGain);
+        breath.connect(bg).connect(g);
+
+        flute.start(now);
+        breath.start(now);
+        lfo.start(now);
+        flute.stop(now + dur + 0.18);
+        breath.stop(now + dur + 0.18);
+        lfo.stop(now + dur + 0.18);
+      }
+
+      // Soft brass Manjira chime on alternating beats
+      if (step % 2 === 0) {
+        const mOsc = this.ctx.createOscillator();
+        const mg = this.ctx.createGain();
+        mOsc.type = 'sine';
+        mOsc.frequency.setValueAtTime(step % 4 === 0 ? 2960 : 3520, now);
+        mg.gain.setValueAtTime(0.0001, now);
+        mg.gain.linearRampToValueAtTime(step % 4 === 0 ? 0.048 : 0.025, now + 0.006);
+        mg.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+        mOsc.connect(mg).connect(this.templeMusicGain);
+        mOsc.start(now);
+        mOsc.stop(now + 0.26);
+      }
+
+      // Gentle dholak / tabla bass tap on phrase accents
+      if (step % 4 === 0 || step % 4 === 3) {
+        const tb = this.ctx.createOscillator();
+        const tg = this.ctx.createGain();
+        tb.type = 'sine';
+        tb.frequency.setValueAtTime(step % 4 === 0 ? 116 : 162, now);
+        tb.frequency.exponentialRampToValueAtTime(64, now + 0.14);
+        tg.gain.setValueAtTime(step % 4 === 0 ? 0.16 : 0.085, now);
+        tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        tb.connect(tg).connect(this.templeMusicGain);
+        tb.start(now);
+        tb.stop(now + 0.2);
+      }
+
+      // Warm distant temple bell shimmer at start of every full refrain
+      if (step % melody.length === 0) {
+        const bell = this.ctx.createOscillator();
+        const blg = this.ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(SaH * 0.5, now);
+        blg.gain.setValueAtTime(0.0001, now);
+        blg.gain.linearRampToValueAtTime(0.075, now + 0.012);
+        blg.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+        bell.connect(blg).connect(this.templeMusicGain);
+        bell.start(now);
+        bell.stop(now + 1.85);
+      }
+      void Ni;
+    }, beatMs);
+  }
+
+  stopTempleMusic(clearFlag = true) {
+    if (clearFlag) this._templeMusicActive = false;
+    if (this.templeMusicInterval) {
+      window.clearInterval(this.templeMusicInterval);
+      this.templeMusicInterval = null;
+    }
+    if (this.templeDroneOscs?.length) {
+      this.templeDroneOscs.forEach((osc) => {
+        try { osc.stop(); } catch {}
+      });
+      this.templeDroneOscs = [];
+    }
+    if (this.templeMusicGain) {
+      try {
+        if (this.ctx) {
+          this.templeMusicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.18);
+        }
+        const gRef = this.templeMusicGain;
+        window.setTimeout(() => {
+          try { gRef.disconnect(); } catch {}
+        }, 400);
+      } catch {}
+      this.templeMusicGain = null;
+    }
+    if (clearFlag && this.musicGain && this.ctx && !this.muted) {
+      this.musicGain.gain.setTargetAtTime(this.musicVol * 0.16, this.ctx.currentTime, 0.45);
+    }
+  }
+
+  /**
+   * Soft respectful ambient drone inside calm places of worship (no copyrighted audio).
+   */
+  setCalmZoneAmbient(active) {
+    if (this._calmZoneActive === !!active) return;
+    this._calmZoneActive = !!active;
+    if (active) {
+      if (!this._ready() || this.muted || !this.ctx || this._templeMusicActive) return;
+      if (this.musicGain) {
+        this.musicGain.gain.setTargetAtTime(this.musicVol * 0.04, this.ctx.currentTime, 0.55);
+      }
+      const g = this.ctx.createGain();
+      g.gain.value = 0.0001;
+      g.gain.linearRampToValueAtTime(Math.max(0.03, this.musicVol * 0.11), this.ctx.currentTime + 1.1);
+      g.connect(this.ctx.destination);
+      const freqs = [130.81, 196.0, 261.63]; // gentle C3 - G3 - C4 calm hum
+      this._calmOscs = freqs.map((f, i) => {
+        const osc = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const og = this.ctx.createGain();
+        osc.type = i === 1 ? 'triangle' : 'sine';
+        osc.frequency.value = f;
+        flt.type = 'lowpass';
+        flt.frequency.value = 340 + i * 90;
+        og.gain.value = i === 0 ? 0.14 : 0.07;
+        osc.connect(flt).connect(og).connect(g);
+        osc.start();
+        return osc;
+      });
+      this._calmGain = g;
+    } else {
+      if (this._calmOscs?.length) {
+        this._calmOscs.forEach((o) => {
+          try { o.stop(); } catch {}
+        });
+        this._calmOscs = [];
+      }
+      if (this._calmGain) {
+        try {
+          if (this.ctx) this._calmGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.35);
+          const ref = this._calmGain;
+          window.setTimeout(() => { try { ref.disconnect(); } catch {} }, 600);
+        } catch {}
+        this._calmGain = null;
+      }
+      if (!this._templeMusicActive && this.musicGain && this.ctx && !this.muted) {
+        this.musicGain.gain.setTargetAtTime(this.musicVol * 0.16, this.ctx.currentTime, 0.55);
+      }
+    }
+  }
+
   playTempleBell() {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;
@@ -417,6 +668,33 @@ export class SoundEngine {
       osc.connect(g).connect(this.ctx.destination);
       osc.start(now);
       osc.stop(now + dur + 0.05);
+    });
+  }
+
+  /** Warm four-tone brass clock tower chime for Khandwa's Ghanta Ghar on every new game hour. */
+  playClockTowerChime() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const notes = [329.63, 261.63, 293.66, 196.0]; // E4 - C4 - D4 - G3 warm chime
+    const v = 0.095 * this.sfxVol;
+    notes.forEach((base, idx) => {
+      const t0 = now + idx * 0.62;
+      [
+        { mult: 1.0, amp: 1.0, dur: 2.2 },
+        { mult: 2.0, amp: 0.42, dur: 1.3 },
+        { mult: 2.98, amp: 0.2, dur: 0.85 },
+      ].forEach(({ mult, amp, dur }) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base * mult, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(v * amp, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(g).connect(this.ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.06);
+      });
     });
   }
 
@@ -867,6 +1145,38 @@ export class SoundEngine {
     });
   }
 
+  playBusHorn() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    // Distinct Indian intercity AC bus dual-reed air horn (brighter Bb4/D5 brassy honk-honk rhythm)
+    const freqs = [466.16, 587.33];
+    const blasts = [
+      { t: 0, d: 0.2 },
+      { t: 0.27, d: 0.22 },
+      { t: 0.56, d: 0.34 },
+    ];
+    blasts.forEach(({ t, d }) => {
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = idx === 0 ? 'square' : 'sawtooth';
+        osc.frequency.setValueAtTime(f * 1.01, now + t);
+        osc.frequency.linearRampToValueAtTime(f, now + t + 0.025);
+        filter.type = 'bandpass';
+        filter.frequency.value = 1480;
+        filter.Q.value = 1.6;
+        gain.gain.setValueAtTime(0.001, now + t);
+        gain.gain.linearRampToValueAtTime(0.055, now + t + 0.02);
+        gain.gain.setValueAtTime(0.052, now + t + d - 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + t + d);
+        osc.connect(filter).connect(gain).connect(this.ctx.destination);
+        osc.start(now + t);
+        osc.stop(now + t + d + 0.02);
+      });
+    });
+  }
+
   startTrainChug() {
     this.stopTrainChug();
     if (!this._ready()) return;
@@ -1034,9 +1344,66 @@ export class SoundEngine {
     });
   }
 
+  /**
+   * Five distinct gentle synthesized tunes for the five hidden floating memory photos.
+   * Zero external audio assets; respects global mute and volume.
+   */
+  playPhotoTune(tuneId = 'betma_flute') {
+    if (!this._ready() || this.muted) return;
+    const now = this.ctx.currentTime;
+    const playNote = (type, freq, t, dur, vol = 0.09, endFreq = null) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + t);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + t + dur);
+      gain.gain.setValueAtTime(0.0005, now + t);
+      gain.gain.linearRampToValueAtTime(vol, now + t + Math.min(0.035, dur * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + t + dur);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now + t);
+      osc.stop(now + t + dur + 0.04);
+    };
+
+    if (tuneId === 'betma_flute') {
+      // Malwa Sunrise Flute (warm pentatonic sine melody)
+      [[523.25, 0.0, 0.42], [587.33, 0.4, 0.34], [659.25, 0.72, 0.52], [783.99, 1.24, 0.46], [659.25, 1.7, 0.4], [523.25, 2.1, 0.78]]
+        .forEach(([f, t, d]) => playNote('sine', f, t, d, 0.1));
+    } else if (tuneId === 'indore_sitar') {
+      // Evening Sitar Chimes (plucked triangle with subtle harmonic octave)
+      [[392.0, 0.0, 0.55], [440.0, 0.28, 0.48], [523.25, 0.56, 0.55], [587.33, 0.88, 0.62], [659.25, 1.22, 0.68], [783.99, 1.56, 0.9]]
+        .forEach(([f, t, d]) => {
+          playNote('triangle', f, t, d, 0.09);
+          playNote('sine', f * 2, t, d * 0.55, 0.03);
+        });
+    } else if (tuneId === 'khandwa_bells') {
+      // Kund Temple Bell Serenade (shimmering overtone bells)
+      [[587.33, 0.0, 1.05], [739.99, 0.45, 0.95], [880.0, 0.9, 1.15], [739.99, 1.45, 0.9], [1174.66, 1.9, 1.25]]
+        .forEach(([f, t, d]) => {
+          playNote('sine', f, t, d, 0.08);
+          playNote('sine', f * 2.01, t, d * 0.5, 0.025);
+        });
+    } else if (tuneId === 'jalandhar_dhol') {
+      // Phulkari Folk Dhol Beat (bhangra bounce + bright melody)
+      [0.0, 0.26, 0.52, 0.78, 1.04, 1.3, 1.56].forEach((t, i) => {
+        playNote('sine', i % 2 === 0 ? 132 : 178, t, 0.16, i % 2 === 0 ? 0.16 : 0.1, 66);
+      });
+      [[440.0, 0.0, 0.22], [554.37, 0.26, 0.22], [659.25, 0.52, 0.24], [880.0, 0.78, 0.34], [659.25, 1.14, 0.24], [554.37, 1.4, 0.34], [440.0, 1.72, 0.58]]
+        .forEach(([f, t, d]) => playNote('triangle', f, t, d, 0.075));
+    } else {
+      // Eastwood High Street Music Box (sparkling high arpeggio)
+      [[659.25, 0.0, 0.38], [783.99, 0.18, 0.38], [987.77, 0.36, 0.42], [1174.66, 0.54, 0.45], [1318.5, 0.72, 0.58], [987.77, 1.02, 0.4], [1046.5, 1.24, 0.85]]
+        .forEach(([f, t, d]) => {
+          playNote('sine', f, t, d, 0.075);
+          playNote('triangle', f * 1.5, t + 0.01, d * 0.35, 0.02);
+        });
+    }
+  }
+
   dispose() {
     this.stopTrainChug();
     this.stopShiver();
+    this.stopTempleMusic(true);
     this.stopCityAmbience();
     if (this.ctx && this.ctx.state !== 'closed') {
       this.ctx.close().catch(() => {});

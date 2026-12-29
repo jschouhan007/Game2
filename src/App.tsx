@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GameEngine } from './engine/GameEngine.js';
-import { HUD } from './ui/HUD.jsx';
-import { GAME_STATES } from './config/storyConfig.js';
+import { MysteryEngine } from './mystery/MysteryEngine.js';
+import { MysteryHUD } from './mystery/MysteryHUD.jsx';
+import { M_STATES } from './mystery/storyData.js';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<GameEngine | null>(null);
+  const engineRef = useRef<MysteryEngine | null>(null);
   const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
 
@@ -14,7 +14,7 @@ export function App() {
     if (!canvas) return;
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      setBootError('3D graphics context was lost. Tap Reload to resume your adventure.');
+      setBootError('3D graphics context was lost. Tap Reload to resume the case.');
     };
     const onContextRestored = () => {
       setBootError(null);
@@ -22,19 +22,30 @@ export function App() {
     canvas.addEventListener('webglcontextlost', onContextLost, false);
     canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
-    let engine: GameEngine | null = null;
-    try {
-      engine = new GameEngine(canvas, (nextState: Record<string, unknown>) => {
-        setSnapshot(nextState);
+    let cancelled = false;
+    let engine: MysteryEngine | null = null;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        try {
+          engine = new MysteryEngine(canvas, (nextState: Record<string, unknown>) => {
+            if (!cancelled) setSnapshot(nextState);
+          });
+          engineRef.current = engine;
+        } catch (err) {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : 'Unable to start the 3D scene.';
+          console.error('[App] MysteryEngine startup failed:', err);
+          setBootError(msg);
+        }
       });
-      engineRef.current = engine;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to start the 3D scene.';
-      console.error('[App] GameEngine startup failed:', err);
-      setBootError(msg);
-    }
+    });
 
     return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
       canvas.removeEventListener('webglcontextlost', onContextLost, false);
       canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
       engine?.dispose();
@@ -44,79 +55,89 @@ export function App() {
 
   const actions = useMemo(
     () => ({
-      setDifficulty: (id: string) => engineRef.current?.setDifficulty(id),
-      startFromTitle: () => engineRef.current?.startFromTitle(),
-      continueSavedGame: () => engineRef.current?.continueSavedGame(),
-      resetSavedGame: () => engineRef.current?.resetSavedGame(),
-      updateSettings: (partial: Record<string, unknown>) => engineRef.current?.updateSettings(partial),
-      updateWardrobe: (partial: Record<string, unknown>) => engineRef.current?.updateWardrobe(partial),
-      nextIntroPage: () => engineRef.current?.nextIntroPage(),
-      skipIntroToMap: () => engineRef.current?.skipIntroToMap(),
-      focusMapCity: (cityId: string) => engineRef.current?.focusMapCity(cityId),
-      travelToCity: (cityId: string) => engineRef.current?.travelToCity(cityId),
-      guideToStation: () => engineRef.current?.guideToStation(),
-      confirmTicketPurchase: () => engineRef.current?.confirmTicketPurchase(),
-      closeTicketCounter: () => engineRef.current?.closeTicketCounter(),
-      setSarovarMode: (mode: string) => engineRef.current?.setSarovarMode(mode),
-      tossSarovarBread: () => engineRef.current?.tossSarovarBread(),
-      releaseSarovarDiya: () => engineRef.current?.releaseSarovarDiya(),
-      ringActiveTempleBell: () => engineRef.current?.ringActiveTempleBell(),
-      setParkRideType: (type: string) => engineRef.current?.setParkRideType(type),
-      feedCowSnack: () => engineRef.current?.feedCowSnack(),
-      callCow: () => engineRef.current?.callCow(),
-      honkRideHorn: () => engineRef.current?.honkRideHorn(),
-      playDialogueBlip: (pitch: number) => engineRef.current?.playDialogueBlip(pitch),
-      leaveSpecialScene: () => engineRef.current?.leaveSpecialScene(),
-      closeStickyNote: () => engineRef.current?.closeStickyNote(),
-      acceptShopGift: () => engineRef.current?.acceptShopGift(),
-      openPhotoMode: () => engineRef.current?.openPhotoMode(),
-      closePhotoMode: () => engineRef.current?.closePhotoMode(),
-      captureLandmarkPhoto: () => engineRef.current?.captureLandmarkPhoto(),
-      resetMapOverview: () => engineRef.current?.resetMapOverview(),
-      startJourneyFromMap: () => engineRef.current?.startJourneyFromMap(),
+      startNewGame: () => engineRef.current?.startNewGame(),
+      continueGame: () => engineRef.current?.continueGame(),
+      resetSave: () => engineRef.current?.resetSave(),
+      setState: (next: string) => engineRef.current?.setState(next),
       toggleMute: () => engineRef.current?.toggleMute(),
-      togglePause: () => engineRef.current?.togglePause(),
-      toggleMapPeek: () => engineRef.current?.toggleMapPeek(),
+      updateSettings: (partial: Record<string, unknown>) =>
+        engineRef.current?.updateSettings(partial),
       setJoystick: (x: number, y: number) => engineRef.current?.setJoystick(x, y),
-      triggerJump: () => engineRef.current?.triggerJump(),
-      triggerDash: () => engineRef.current?.triggerDash(),
+      jumpToRoom: (zoneId: string) => engineRef.current?.jumpToRoom(zoneId),
+      solveKitchenContradiction: () => engineRef.current?.solveKitchenContradiction(),
       triggerInteract: () => engineRef.current?.triggerInteract(),
+      closeInspect: () => engineRef.current?.closeInspect(),
       advanceDialogue: () => engineRef.current?.advanceDialogue(),
-      popExcuseBubble: (id: number) => engineRef.current?.popExcuseBubble(id),
-      advanceBlowCandles: (amt: number) => engineRef.current?.advanceBlowCandles(amt),
-      sliceBirthdayCake: () => engineRef.current?.sliceBirthdayCake(),
-      restartGame: () => engineRef.current?.restartGame(),
+      pickDialogueChoice: (choice: { label: string; reply: string }) =>
+        engineRef.current?.pickDialogueChoice(choice),
+      blowCandles: () => engineRef.current?.blowCandles(),
+      cutFirstSlice: () => engineRef.current?.cutFirstSlice(),
+      enterExploreMode: () => engineRef.current?.enterExploreMode(),
+      breakWaxSeal: () => engineRef.current?.breakWaxSeal(),
+      completePuzzle: (id: string) => engineRef.current?.completePuzzle(id),
+      ringReceptionBell: () => engineRef.current?.ringReceptionBell(),
+      pressDialogue: () => engineRef.current?.pressDialogue(),
+      presentEvidenceToNpc: (clueId: string) =>
+        engineRef.current?.presentEvidenceToNpc(clueId),
+      connectDeductionCards: (aId: string, bId: string) =>
+        engineRef.current?.connectDeductionCards(aId, bId),
+      capturePhotoBoothFrame: (caption: string) =>
+        engineRef.current?.capturePhotoBoothFrame(caption),
+      clearPhotoBoothFrames: () => engineRef.current?.clearPhotoBoothFrames(),
+      downloadKeepsakeCard: () => engineRef.current?.downloadKeepsakeCard(),
+      setWardrobe: (partial: Record<string, unknown>) =>
+        engineRef.current?.setWardrobe(partial),
+      setPhotoMode: (on: boolean) => engineRef.current?.setPhotoMode(on),
+      capturePhotoModePng: () => engineRef.current?.capturePhotoModePng(),
+      cycleCarouselSpeed: () => engineRef.current?.cycleCarouselSpeed(),
+      setDriveInput: (partial: Record<string, unknown>) =>
+        engineRef.current?.setDriveInput(partial),
+      exitVehicle: () => engineRef.current?.exitVehicle(),
+      honkVehicle: () => engineRef.current?.honkVehicle(),
+      toggleVehicleCamera: () => engineRef.current?.toggleVehicleCamera(),
     }),
     []
   );
 
-  // Allow pointer interaction on the canvas during free-roam gameplay, Sarovar, Park Ride, Photo Mode, AND 3D India Map
-  const allowCanvasPointer =
-    (snapshot?.state === GAME_STATES.PLAYING && !snapshot?.paused) ||
-    snapshot?.state === GAME_STATES.SAROVAR_FISH ||
-    snapshot?.state === GAME_STATES.PARK_RIDE ||
-    snapshot?.state === GAME_STATES.PHOTO_MODE ||
-    snapshot?.state === GAME_STATES.MAP_INTRO ||
-    Boolean(snapshot?.mapPeek);
+  const allowCanvasPointer = snapshot?.state === M_STATES.PLAYING;
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#162433]">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#8cc2eb]">
       <canvas
         ref={canvasRef}
         className={`block h-full w-full touch-none ${allowCanvasPointer ? '' : 'pointer-events-none'}`}
       />
-      <HUD snapshot={snapshot} actions={actions} />
+      <MysteryHUD snapshot={snapshot} actions={actions} />
+      {!snapshot && !bootError && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#efe6d5] p-6 text-[#1e242b]">
+          <div className="w-full max-w-sm border border-[#b8893a]/55 bg-[#fffdf9] px-7 py-8 text-center shadow-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-[#b8893a]">
+              The Birthday Case
+            </p>
+            <h1 className="font-display mt-2 text-2xl font-bold text-[#a8323e]">
+              Jeetu’s Last Clue
+            </h1>
+            <div className="mx-auto my-4 h-px w-20 bg-[#b8893a]/45" />
+            <p className="text-sm font-medium text-[#1e242b]">
+              Preparing Marigold Village…
+            </p>
+            <p className="mt-1.5 text-xs text-[#5d646b]">
+              Opening cobblestone lanes, sunlit shops, and V12 supercars
+            </p>
+          </div>
+        </div>
+      )}
       {bootError && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#231730]/95 p-6 text-[#fff6ed]">
-          <div className="max-w-md rounded-2xl border border-[#e6be5f]/55 bg-[#2e1b3d] p-6 text-center shadow-2xl">
-            <h1 className="font-display text-xl font-bold text-[#ffd166]">Unable to Load 3D View</h1>
-            <p className="mt-2 text-sm text-[#f7eadc]/90">{bootError}</p>
-            <p className="mt-2 text-xs text-[#fff6ed]/65">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#faf6ee]/95 p-6 text-[#1e242b]">
+          <div className="max-w-md border border-[#b8893a]/55 bg-[#fffdf9] p-6 text-center shadow-2xl">
+            <h1 className="font-display text-xl font-bold text-[#a8323e]">Unable to Load 3D View</h1>
+            <p className="mt-2 text-sm text-[#1e242b]">{bootError}</p>
+            <p className="mt-2 text-xs text-[#5d646b]">
               Make sure hardware acceleration is enabled and try reloading the page.
             </p>
             <button
               onClick={() => window.location.reload()}
-              className="mt-5 cursor-pointer rounded-full bg-[#e5bc5c] px-5 py-2 text-sm font-bold text-[#1f1410] transition hover:bg-[#f0cf7b]"
+              className="mt-5 cursor-pointer bg-[#a8323e] px-5 py-2 text-sm font-semibold text-[#faf6ee] transition hover:bg-[#8d2833]"
             >
               Reload Game
             </button>

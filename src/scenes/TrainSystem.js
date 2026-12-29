@@ -25,7 +25,7 @@ export class TrainSystem {
     this.phase = 'hidden';
     this.progress = 0;
     this.stationPos = { x: 10, z: -30 };
-    this.trackZ = -36.6;
+    this.trackZ = -38.5;
     this.jeetuWindowMesh = null;
     this.slidingDoor = null;
     this.doorOpen = 0;
@@ -518,8 +518,8 @@ export class TrainSystem {
     return {
       x: this.stationPos.x + 0.02,
       y: 0.85,
-      z: this.stationPos.z - 3.65,
-      stepZ: this.stationPos.z - 5.15,
+      z: this.stationPos.z - 5.0,
+      stepZ: this.stationPos.z - 6.8,
     };
   }
 
@@ -533,19 +533,19 @@ export class TrainSystem {
 
   startArrival(stationPos) {
     this.stationPos = stationPos || { x: 10, z: -30 };
-    this.trackZ = this.stationPos.z - 6.6;
+    this.trackZ = this.stationPos.z - 8.5;
     this.phase = 'arriving';
     this.progress = 0;
     this.group.visible = true;
-    // Start deep inside the West railway tunnel (portal at x = sp.x - 50)
-    this.group.position.set(this.stationPos.x - 62, 0.25, this.trackZ);
+    // Start deep inside the West railway tunnel (portal at x = sp.x - 56)
+    this.group.position.set(this.stationPos.x - 66, 0.25, this.trackZ);
     this.setDoorOpen(0);
     if (this.jeetuWindowMesh) this.jeetuWindowMesh.group.visible = false;
   }
 
   dockAtStation(stationPos) {
     this.stationPos = stationPos || { x: 10, z: -30 };
-    this.trackZ = this.stationPos.z - 6.6;
+    this.trackZ = this.stationPos.z - 8.5;
     this.phase = 'waiting';
     this.progress = 1;
     this.group.visible = true;

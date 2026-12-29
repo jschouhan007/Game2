@@ -87,6 +87,35 @@ export class ProceduralTextures {
     );
   }
 
+  asphalt(repeat = [10, 10], base = '#3f4045') {
+    return this._make(
+      `asphalt_${base}_${repeat.join('x')}`,
+      512,
+      512,
+      (ctx, w, h) => {
+        ctx.fillStyle = base;
+        ctx.fillRect(0, 0, w, h);
+        // Mineral aggregate grain
+        for (let i = 0; i < 4200; i++) {
+          const x = Math.random() * w;
+          const y = Math.random() * h;
+          const delta = (Math.random() - 0.5) * 28;
+          ctx.fillStyle = tintHex(base, delta);
+          const sz = Math.random() < 0.8 ? 2 : 3;
+          ctx.fillRect(x, y, sz, sz);
+        }
+        // Subtle weathered patches / tire tracks
+        for (let i = 0; i < 18; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(20,22,26,0.08)' : 'rgba(210,205,195,0.04)';
+          ctx.beginPath();
+          ctx.arc(Math.random() * w, Math.random() * h, 18 + Math.random() * 44, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+      { repeat }
+    );
+  }
+
   cobblestoneBump(repeat = [10, 10]) {
     return this._make(
       `cobble_bump_${repeat.join('x')}`,
