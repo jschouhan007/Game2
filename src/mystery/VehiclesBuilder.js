@@ -32,7 +32,7 @@ export const VEHICLE_SPECS = [
     turnRate: 2.35,
     wheelBase: 2.66,
     radius: 1.55,
-    seatPos: { x: -0.34, y: 0.28, z: 0.24 },
+    seatPos: { x: -0.34, y: 0.14, z: 0.20 },
   },
   {
     id: 'supercar_gold',
@@ -60,7 +60,7 @@ export const VEHICLE_SPECS = [
     turnRate: 2.45,
     wheelBase: 2.66,
     radius: 1.55,
-    seatPos: { x: -0.34, y: 0.28, z: 0.24 },
+    seatPos: { x: -0.34, y: 0.14, z: 0.20 },
   },
   {
     id: 'supercar_blue',
@@ -88,7 +88,7 @@ export const VEHICLE_SPECS = [
     turnRate: 2.4,
     wheelBase: 2.66,
     radius: 1.55,
-    seatPos: { x: -0.34, y: 0.28, z: 0.24 },
+    seatPos: { x: -0.34, y: 0.18, z: 0.20 },
   },
   {
     id: 'scooter_mint',
@@ -113,7 +113,7 @@ export const VEHICLE_SPECS = [
     turnRate: 3.1,
     wheelBase: 1.28,
     radius: 0.85,
-    seatPos: { x: 0, y: 0.56, z: -0.06 },
+    seatPos: { x: 0, y: 0.42, z: -0.18 },
   },
   {
     id: 'scooter_coral',
@@ -138,7 +138,7 @@ export const VEHICLE_SPECS = [
     turnRate: 3.1,
     wheelBase: 1.28,
     radius: 0.85,
-    seatPos: { x: 0, y: 0.56, z: -0.06 },
+    seatPos: { x: 0, y: 0.42, z: -0.18 },
   },
 ];
 

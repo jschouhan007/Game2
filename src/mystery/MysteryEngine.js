@@ -112,7 +112,7 @@ export class MysteryEngine {
     this.player = { x: 0, y: 0, z: 33.5, yaw: Math.PI, speed: 0 };
     this.camYaw = 0.0;
     this.camPitch = 0.24;
-    this.camDist = 6.2;
+    this.camDist = 4.6;
     this._dragging = false;
     this._lastPtrX = 0;
     this._lastPtrY = 0;
@@ -194,19 +194,20 @@ export class MysteryEngine {
     this.scene.add(this.venue.build());
     this.venue.setQualityPreset(this.settings.quality);
 
-    // Characters (reusing existing rigs!)
+    // Characters scaled to realistic human heights (Jeetu ~1.67 m, Jaiuu ~1.72 m)
     this.jeetuRig = createJeetuRig();
-    this.jeetuRig.root.scale.setScalar(0.95);
+    this.jeetuRig.root.scale.setScalar(0.61);
     this.scene.add(this.jeetuRig.root);
 
     this.jaiuuRig = createJaiuuRig();
-    this.jaiuuRig.root.scale.setScalar(0.96);
+    this.jaiuuRig.root.scale.setScalar(0.62);
     this.jaiuuRig.root.position.set(0, 9.8, -3.5);
     this.jaiuuRig.root.rotation.y = 0;
     this.scene.add(this.jaiuuRig.root);
 
-    // Jeetu the Cow with custom "JEETU" brass/cream collar name tag!
+    // Jeetu the Cow (~1.45 m shoulder height) with custom "JEETU" brass/cream collar name tag!
     this.cowRig = createCowRig(this.venue.legacyTex);
+    this.cowRig.root.scale.setScalar(0.78);
     this.cowRig.root.position.set(-11.5, 0, -29.5);
     this.cowRig.root.rotation.y = 0.45;
     const tagMat = this.pbr.signTexture('JEETU', { bg: '#f6ebd2', fg: '#2b1b12', border: '#c89a45', width: 256, height: 128 });
@@ -217,18 +218,22 @@ export class MysteryEngine {
 
     // Role NPCs (Meera, Chef Rohan, Vikram)
     this.npcs = new Map();
+    let npcIdx = 0;
     for (const [id, data] of Object.entries(NPC_DIALOGUES)) {
       if (data.isCow) continue;
       const rig = createNPCRig(data);
+      rig.root.scale.setScalar(data.isFemale ? 0.605 : 0.625 + (npcIdx % 2) * 0.015);
       rig.root.position.set(data.x, data.y || 0, data.z);
       rig.root.rotation.y = data.yaw || 0;
       this.scene.add(rig.root);
       this.npcs.set(id, { rig, data });
+      npcIdx += 1;
     }
 
     // 4 Hidden Rooftop Friends (tucked behind corner planters until reveal!)
-    this.friends = FRIENDS_CAST.map((f) => {
+    this.friends = FRIENDS_CAST.map((f, fIdx) => {
       const rig = createNPCRig({ ...f, hatStyle: 'hair', apronColor: '#d9c8ad' });
+      rig.root.scale.setScalar(0.60 + (fIdx % 3) * 0.015);
       rig.root.position.set(f.startX, 9.8, f.startZ);
       rig.root.rotation.y = Math.atan2(-f.startX, -2 - f.startZ);
       this.scene.add(rig.root);
@@ -336,7 +341,7 @@ export class MysteryEngine {
     this._onPtrUp = () => { this._dragging = false; };
     this._onWheel = (e) => {
       if (this.state !== M_STATES.PLAYING) return;
-      this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 3.2, 9.8);
+      this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 2.4, 7.8);
     };
 
     window.addEventListener('resize', this._onResize);
@@ -439,7 +444,8 @@ export class MysteryEngine {
     this.player = { ...sp, speed: 0 };
     this.camYaw = 0;
     this.camPitch = 0.22;
-    this.camDist = 6.4;
+    this.camDist = 4.6;
+    this.jeetuRig.root.scale.setScalar(0.61);
     this.state = M_STATES.PLAYING;
     this.audio.setZone('street');
     this._syncLightingForZone('street', true);
@@ -759,8 +765,8 @@ export class MysteryEngine {
     this.player.yaw = -Math.PI * 0.34;
     this.jeetuRig.root.position.set(this.player.x, this.player.y, this.player.z);
     this.jeetuRig.root.rotation.y = this.player.yaw;
-    this.camera.position.set(15.6, 1.85, -26.2);
-    this.camera.lookAt(19.6, 1.25, -29.0);
+    this.camera.position.set(15.8, 1.55, -26.5);
+    this.camera.lookAt(19.6, 1.05, -29.0);
     this.renderer.render(this.scene, this.camera);
     let dataUrl = '';
     try {
@@ -1138,6 +1144,8 @@ export class MysteryEngine {
     this.activeBenchView = null;
     this.carouselRide = false;
     this.activeVehicle = vehicle;
+    const seatedScale = vehicle.spec.kind === 'supercar' ? (vehicle.spec.openTop ? 0.55 : 0.46) : 0.61;
+    this.jeetuRig.root.scale.setScalar(seatedScale);
     this.vehicleCamMode = 'chase';
     this._camFollowOffsetYaw = 0;
     this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -1154,11 +1162,12 @@ export class MysteryEngine {
     v.speed = 0;
     v.steer = 0;
     this.activeVehicle = null;
+    this.jeetuRig.root.scale.setScalar(0.61);
     this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     this.audio.stopEngine();
     this.audio.playClick();
     // Place Jeetu safely beside the driver side
-    const sideOff = v.spec.kind === 'supercar' ? -1.85 : -1.15;
+    const sideOff = v.spec.kind === 'supercar' ? -1.65 : -1.0;
     const ex = v.x + Math.cos(v.yaw) * sideOff;
     const ez = v.z - Math.sin(v.yaw) * sideOff;
     const safe = this._resolveCollisions(ex, ez, 0);
@@ -1566,7 +1575,7 @@ export class MysteryEngine {
   }
 
   _resolveCollisions(nx, nz, curY) {
-    const r = 0.42;
+    const r = 0.28;
     let x = nx;
     let z = nz;
     for (const c of this.venue.colliders) {
@@ -1760,7 +1769,7 @@ export class MysteryEngine {
       this.carouselRide = false;
       this._emit(true);
     }
-    const maxSpeed = this.keys.shift ? 6.6 : 4.2;
+    const maxSpeed = this.keys.shift ? 5.2 : 3.2;
     if (len > 0.01) {
       ix /= Math.max(1, len);
       iz /= Math.max(1, len);
@@ -1801,7 +1810,7 @@ export class MysteryEngine {
       if (Math.hypot(this.player.x - -12.0, this.player.z - -16.0) < 3.4) this.venue.setDoorOpen('door_garden', true, -1.45);
 
       this._stepTimer += dt * (this.keys.shift ? 1.35 : 1.0);
-      if (this._stepTimer > 0.42) {
+      if (this._stepTimer > 0.38) {
         this._stepTimer = 0;
         this.audio.playFootstep(ZONES[this.zoneId]?.surface || 'stone');
       }
@@ -1828,8 +1837,8 @@ export class MysteryEngine {
     if (this._finalePhase === 'hug') {
       this._finaleTimer += dt;
       // Align Jeetu & Jaiuu close face-to-face without intersecting
-      this.player.z = THREE.MathUtils.damp(this.player.z, -0.02, 5, dt);
-      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -0.66, 5, dt);
+      this.player.z = THREE.MathUtils.damp(this.player.z, 0.02, 5, dt);
+      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -0.44, 5, dt);
       this.jeetuRig.animate(t, 0, true, true);
       this.jaiuuRig.animate(t, false, true);
       if (this._finaleTimer > 3.2) {
@@ -1838,9 +1847,9 @@ export class MysteryEngine {
       }
     } else if (this._finalePhase === 'reveal') {
       this._finaleTimer += dt;
-      this.player.z = THREE.MathUtils.damp(this.player.z, 0.4, 4, dt);
-      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -1.25, 4, dt);
-      this.jaiuuRig.root.position.x = THREE.MathUtils.damp(this.jaiuuRig.root.position.x, 1.35, 4, dt);
+      this.player.z = THREE.MathUtils.damp(this.player.z, 0.38, 4, dt);
+      this.jaiuuRig.root.position.z = THREE.MathUtils.damp(this.jaiuuRig.root.position.z, -1.05, 4, dt);
+      this.jaiuuRig.root.position.x = THREE.MathUtils.damp(this.jaiuuRig.root.position.x, 1.15, 4, dt);
       // Hidden friends step out warmly around the celebration table
       this.friends.forEach((f) => {
         f.curX = THREE.MathUtils.damp(f.curX, f.revealX, 3.0, dt);
@@ -1860,11 +1869,11 @@ export class MysteryEngine {
   _updateCamera(dt, t) {
     if (this.state === M_STATES.TITLE) {
       const sway = this.settings.reducedMotion ? 0 : Math.sin(t * 0.22) * 3.5;
-      _camDesired.set(4.5 + sway, 4.4, 38.5);
-      _camLook.set(0, 3.8, 17.5);
+      _camDesired.set(4.5 + sway, 3.8, 37.8);
+      _camLook.set(0, 3.2, 17.5);
     } else if (this.state === M_STATES.PHOTO_BOOTH) {
-      _camDesired.set(15.6, 1.85, -26.2);
-      _camLook.set(19.6, 1.25, -29.0);
+      _camDesired.set(15.8, 1.55, -26.5);
+      _camLook.set(19.6, 1.05, -29.0);
     } else if (this.state === M_STATES.INSPECT && this.activeClue) {
       const c = this.activeClue;
       const off = c.camOffset || { x: 1.5, y: 1.4, z: 1.8 };
@@ -1872,11 +1881,11 @@ export class MysteryEngine {
       _camLook.set(c.x, c.y + 0.12, c.z);
     } else if (this.state === M_STATES.FINALE_CUTSCENE || this.state === M_STATES.FINALE_CANDLES || this.state === M_STATES.FINALE_SLICE || this.state === M_STATES.FINALE_CARD) {
       if (this._finalePhase === 'hug') {
-        _camDesired.set(3.4, 11.4, 1.8);
-        _camLook.set(0, 11.0, -0.3);
+        _camDesired.set(2.4, 10.95, 1.15);
+        _camLook.set(0, 10.55, -0.22);
       } else {
-        _camDesired.set(4.6, 12.6, 5.2);
-        _camLook.set(0, 10.9, -2.0);
+        _camDesired.set(3.9, 11.9, 4.4);
+        _camLook.set(0, 10.5, -1.8);
       }
     } else if (this.carouselRide) {
       const a = t * 0.42 * this.carouselSpeed;
@@ -1893,7 +1902,7 @@ export class MysteryEngine {
       const cosY = Math.cos(v.yaw);
       if (this.vehicleCamMode === 'cockpit') {
         const s = v.spec.seatPos;
-        const eyeY = isCar ? 1.06 : 1.38;
+        const eyeY = isCar ? 1.02 : 1.54;
         _camDesired.set(
           v.x + s.x * cosY + (s.z - 0.14) * sinY,
           eyeY,
@@ -1901,12 +1910,12 @@ export class MysteryEngine {
         );
         _camLook.set(
           v.x + sinY * 14,
-          isCar ? 0.96 : 1.18,
+          isCar ? 0.94 : 1.32,
           v.z + cosY * 14
         );
       } else {
-        const chaseDist = isCar ? 6.8 : 4.6;
-        const chaseH = isCar ? 2.45 : 2.15;
+        const chaseDist = isCar ? 5.8 : 3.9;
+        const chaseH = isCar ? 2.05 : 1.85;
         _camDesired.set(
           v.x - sinY * chaseDist,
           chaseH,
@@ -1914,7 +1923,7 @@ export class MysteryEngine {
         );
         _camLook.set(
           v.x + sinY * 2.4,
-          isCar ? 0.95 : 1.02,
+          isCar ? 0.88 : 1.08,
           v.z + cosY * 2.4
         );
       }
@@ -1930,10 +1939,10 @@ export class MysteryEngine {
       }
       // Third-person camera with wall pull-in collision check
       const dist = this.camDist;
-      _camLook.set(this.player.x, this.player.y + 1.52, this.player.z);
+      _camLook.set(this.player.x, this.player.y + 1.12, this.player.z);
       _camDesired.set(
         _camLook.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
-        _camLook.y + Math.sin(this.camPitch) * dist + 0.45,
+        _camLook.y + Math.sin(this.camPitch) * dist + 0.32,
         _camLook.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
       );
       // Sample line toward camera against camera-blocking colliders

@@ -1621,8 +1621,8 @@ export function createJeetuRig() {
 
       if (pose === 'drive_car') {
         const flutter = Math.min(1.0, Math.abs(speed) / 14);
-        body.position.y = -0.34;
-        body.rotation.x = -0.14;
+        body.position.y = -0.36;
+        body.rotation.x = -0.20;
         leftLeg.rotation.x = -1.18;
         rightLeg.rotation.x = -1.18;
         leftLegRig.knee.rotation.x = 0.86;

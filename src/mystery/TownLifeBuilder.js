@@ -58,6 +58,7 @@ export class TownLifeBuilder {
         skinColor: s.skin,
         isFemale: s.isFemale,
       });
+      rig.root.scale.setScalar(0.60 + (idx % 3) * 0.015);
       rig.root.position.set(s.x, 0, s.z);
       rig.root.rotation.y = s.yaw;
       this.root.add(rig.root);
@@ -68,15 +69,15 @@ export class TownLifeBuilder {
   _buildStrollingVillagers() {
     const routes = [
       // West Windmill Plaza loop
-      { tint: '#d97a4a', hair: 0x261a14, skin: 0xdba682, isFemale: true, pts: [[-45, 29], [-63, 29], [-63, 33], [-45, 33]], speed: 1.85 },
+      { tint: '#d97a4a', hair: 0x261a14, skin: 0xdba682, isFemale: true, pts: [[-45, 29], [-63, 29], [-63, 33], [-45, 33]], speed: 1.35 },
       // Arched Canal Bridge crossing back and forth!
-      { tint: '#28669c', hair: 0x1a1412, skin: 0xe0b290, isFemale: false, pts: [[47, 29.8], [67.8, 29.8], [67.8, 31.2], [47, 31.2]], speed: 1.75, bridge: true },
+      { tint: '#28669c', hair: 0x1a1412, skin: 0xe0b290, isFemale: false, pts: [[47, 29.8], [67.8, 29.8], [67.8, 31.2], [47, 31.2]], speed: 1.28, bridge: true },
       // East Bank Rowhouse stroll
-      { tint: '#c44b78', hair: 0x3a2418, skin: 0xe6bca0, isFemale: true, pts: [[67.6, 16.5], [67.6, 44.5]], speed: 1.55 },
+      { tint: '#c44b78', hair: 0x3a2418, skin: 0xe6bca0, isFemale: true, pts: [[67.6, 16.5], [67.6, 44.5]], speed: 1.18 },
       // Festival Carousel Square circle loop
-      { tint: '#d99b26', hair: 0x221712, skin: 0xd8a07c, isFemale: false, pts: [[-12, 60.5], [4, 60.5], [4, 72.5], [-12, 72.5]], speed: 1.95 },
+      { tint: '#d99b26', hair: 0x221712, skin: 0xd8a07c, isFemale: false, pts: [[-12, 60.5], [4, 60.5], [4, 72.5], [-12, 72.5]], speed: 1.42 },
       // Marigold Lane sidewalk stroll
-      { tint: '#4f7a9e', hair: 0x452c1b, skin: 0xe4b898, isFemale: true, pts: [[-14, 38.2], [18, 38.2]], speed: 1.6 },
+      { tint: '#4f7a9e', hair: 0x452c1b, skin: 0xe4b898, isFemale: true, pts: [[-14, 38.2], [18, 38.2]], speed: 1.22 },
     ];
     routes.forEach((r, idx) => {
       const rig = createNPCRig({
@@ -85,6 +86,7 @@ export class TownLifeBuilder {
         skinColor: r.skin,
         isFemale: r.isFemale,
       });
+      rig.root.scale.setScalar(r.isFemale ? 0.60 + (idx % 2) * 0.015 : 0.625 + (idx % 2) * 0.015);
       rig.root.position.set(r.pts[0][0], 0, r.pts[0][1]);
       this.root.add(rig.root);
       this.walkers.push({
@@ -128,10 +130,10 @@ export class TownLifeBuilder {
     };
 
     const specs = [
-      { cx: 60.0, cz: 10.0, rx: 2.2, rz: 4.5, spd: 0.38, ph: 0, sc: 1.0, duck: false },
-      { cx: 60.2, cz: 46.0, rx: 2.4, rz: 5.5, spd: -0.32, ph: 1.8, sc: 0.96, duck: false },
-      { cx: 59.4, cz: 46.8, rx: 2.4, rz: 5.5, spd: -0.32, ph: 2.05, sc: 0.52, duck: true },
-      { cx: 60.6, cz: 47.4, rx: 2.4, rz: 5.5, spd: -0.32, ph: 2.28, sc: 0.48, duck: true },
+      { cx: 60.0, cz: 10.0, rx: 2.2, rz: 4.5, spd: 0.38, ph: 0, sc: 0.84, duck: false },
+      { cx: 60.2, cz: 46.0, rx: 2.4, rz: 5.5, spd: -0.32, ph: 1.8, sc: 0.80, duck: false },
+      { cx: 59.4, cz: 46.8, rx: 2.4, rz: 5.5, spd: -0.32, ph: 2.05, sc: 0.42, duck: true },
+      { cx: 60.6, cz: 47.4, rx: 2.4, rz: 5.5, spd: -0.32, ph: 2.28, sc: 0.38, duck: true },
     ];
     specs.forEach((s) => {
       const mesh = makeSwan(s.sc, s.duck);
@@ -150,6 +152,7 @@ export class TownLifeBuilder {
       lw.position.x = -0.08;
       const rw = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.12), mat);
       rw.position.x = 0.08;
+      g.scale.setScalar(0.36);
       g.add(lw, rw);
       const isGarden = i >= 8;
       const cx = isGarden ? -12 + (i % 4) * 4.5 : 42.5 + (i % 4) * 2.8;
@@ -177,6 +180,7 @@ export class TownLifeBuilder {
       lw.position.x = -0.26;
       const rw = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.2), white);
       rw.position.x = 0.26;
+      g.scale.setScalar(0.50);
       g.add(body, lw, rw);
       this.root.add(g);
       this.doves.push({ g, lw, rw, ...f });
