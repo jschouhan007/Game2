@@ -152,12 +152,12 @@ export class TownSectorsBuilder {
     this._addStreetLamp(-45.5, 35.1);
     this._addStreetLamp(-59.5, 35.1);
     this._addStreetLamp(-70.0, 24.4);
-    this._addWoodenBench(-49.5, 37.8, 0, false);
-    this._addWoodenBench(-55.8, 37.8, 0, false);
+    this._addWoodenBench(-49.5, 37.8, 0, true);
+    this._addWoodenBench(-55.8, 37.8, 0, true);
     this._addBlossomTree(-69.5, 21.0, 0xf4a4bf, 1.18);
     this._addBlossomTree(-44.0, 17.5, 0xf4a4bf, 1.05);
     this._addBlossomTree(-69.5, 38.0, 0x62a655, 1.08);
-    this._addWoodenBench(-40.8, 38.0, 0, false);
+    this._addWoodenBench(-40.8, 38.0, 0, true);
     this.lane._addCafeTableSet(-41.0, 21.0, '#e0635a');
   }
 
@@ -772,8 +772,8 @@ export class TownSectorsBuilder {
       cy.add(tr, foliage);
       this.root.add(cy);
     }
-    this._addWoodenBench(41.2, 2.2, Math.PI / 2, false);
-    this._addWoodenBench(49.2, 2.2, -Math.PI / 2, false);
+    this._addWoodenBench(41.2, 2.2, Math.PI / 2, true);
+    this._addWoodenBench(49.2, 2.2, -Math.PI / 2, true);
     this._addRoseBed(40.8, 8.2);
     this._addRoseBed(49.6, 8.2);
     this._addSectorSign(41.8, 15.2, 0, 'VINEYARD PARK', 'ROSE GAZEBO & ARBOR', '#2e6e4e', '#fff6dc');
@@ -861,9 +861,9 @@ export class TownSectorsBuilder {
     this._addStreetLamp(-34.2, 46.5);
     this._addStreetLamp(-13.5, 66.5);
     this._addStreetLamp(5.5, 66.5);
-    this._addWoodenBench(-4.0, 57.2, Math.PI, false);
-    this._addWoodenBench(5.8, 75.0, 0, false);
-    this._addWoodenBench(-13.8, 75.0, 0, false);
+    this._addWoodenBench(-4.0, 57.2, Math.PI, true);
+    this._addWoodenBench(5.8, 75.0, 0, true);
+    this._addWoodenBench(-13.8, 75.0, 0, true);
   }
 
   _addSidewalkAFrame(x, z, rotY, title, sub, accentHex) {
@@ -1077,6 +1077,7 @@ export class TownSectorsBuilder {
     cap.position.y = 5.38;
     g.add(base, pole, globe, cap);
     this.root.add(g);
+    this._col(x - 0.22, x + 0.22, z - 0.22, z + 0.22, 0, 4.6, false, 'lamp_pole');
   }
 
   _addWoodenBench(x, z, rotY = 0, addCol = true) {
@@ -1088,7 +1089,13 @@ export class TownSectorsBuilder {
     this._box(0.09, 0.46, 0.48, iron, -0.88, 0.23, 0, { parent: g });
     this._box(0.09, 0.46, 0.48, iron, 0.88, 0.23, 0, { parent: g });
     this.root.add(g);
-    if (addCol) this._col(x - 1.0, x + 1.0, z - 0.35, z + 0.35, 0, 0.9, false);
+    if (addCol) {
+      const c = Math.abs(Math.cos(rotY));
+      const s = Math.abs(Math.sin(rotY));
+      const hx = (2.1 * c + 0.58 * s) * 0.5;
+      const hz = (2.1 * s + 0.58 * c) * 0.5;
+      this._col(x - hx, x + hx, z - hz, z + hz, 0, 0.94, false, 'bench');
+    }
   }
 
   _addBlossomTree(x, z, bloomHex = 0xf4a4bf, scale = 1.0) {
@@ -1108,32 +1115,32 @@ export class TownSectorsBuilder {
   }
 
   _buildOuterPerimeters() {
-    // Low stone border walls enclosing the expanded village districts
-    // with wide 11 m drive-through gateways to the Marigold Grand Prix Circuit!
+    // Low stone garden border walls matching visual geometry height (y=1.35)
+    // with WIDE OPEN gateways leading freely to all visible parks & all 8 GP crossing gates!
     const wall = this.pbr.dressedStone('#c9bda8', [12, 1]);
-    // West wall split cleanly around West Grand Prix Gateway (z: 25.5..36.5)
-    this._box(1.0, 1.35, 14.5, wall, -74.5, 0.68, 18.25);
-    this._box(1.0, 1.35, 16.5, wall, -74.5, 0.68, 44.75);
+    // West wall split cleanly around West Grand Prix Gateway (z: 24.5..35.5)
+    this._box(1.0, 1.35, 12.5, wall, -74.5, 0.68, 18.0);
+    this._box(1.0, 1.35, 14.5, wall, -74.5, 0.68, 44.5);
     // North-West wall split cleanly around Armory & Balloon Range Gateway (x: -52.0..-41.0)
-    this._box(22.5, 1.35, 1.0, wall, -63.25, 0.68, 12.2);
-    this._box(7.0, 1.35, 1.0, wall, -37.5, 0.68, 12.2);
-    // South wall split cleanly around South Grand Prix Gateway (x: -9.5..+1.5)
-    this._box(27.5, 1.35, 1.0, wall, -23.25, 0.68, 79.0);
-    this._box(29.5, 1.35, 1.0, wall, 16.25, 0.68, 79.0);
-    this._box(42.0, 1.35, 1.0, wall, 56.0, 0.68, -21.5);
-    // Outer world perimeter colliders matching the split drive-through gateways
-    this._col(-75.4, -73.8, 11.5, 25.5, 0, 12, true, 'outer_west_n');
-    this._col(-75.4, -73.8, 36.5, 53.5, 0, 12, true, 'outer_west_s');
-    this._col(-74.5, -52.0, 11.5, 13.0, 0, 12, true, 'outer_nw_w');
-    this._col(-41.0, -34.0, 11.5, 13.0, 0, 12, true, 'outer_nw_e');
-    this._col(-74.5, -35.8, 51.0, 52.8, 0, 12, true, 'outer_sw');
-    this._col(-36.6, -35.0, 51.5, 80.0, 0, 12, true, 'outer_ave_w');
-    this._col(-36.5, -9.5, 78.2, 79.8, 0, 12, true, 'outer_south_w');
-    this._col(1.5, 31.0, 78.2, 79.8, 0, 12, true, 'outer_south_e');
-    this._col(29.2, 31.0, 53.5, 80.0, 0, 12, true, 'outer_se');
-    this._col(76.2, 77.8, -22.0, 54.0, 0, 12, true, 'outer_east');
-    this._col(35.0, 77.5, -22.4, -20.8, 0, 12, true, 'outer_ne');
-    this._col(38.0, 77.5, 51.0, 54.0, 0, 12, true, 'outer_canal_south');
+    this._box(19.5, 1.35, 1.0, wall, -64.0, 0.68, 12.2);
+    this._box(6.5, 1.35, 1.0, wall, -37.8, 0.68, 12.2);
+    // South wall split around BOTH South GP Gateways (S1 x:-10.5..+2.5 AND S2 x:21.5..33.5!)
+    this._box(24.0, 1.35, 1.0, wall, -23.5, 0.68, 79.0);
+    this._box(18.5, 1.35, 1.0, wall, 12.0, 0.68, 79.0);
+    // North-East wall split cleanly around North Nusantara Overpass Gateway (x: 39.0..51.0)
+    this._box(4.5, 1.35, 1.0, wall, 36.8, 0.68, -21.5);
+    this._box(23.0, 1.35, 1.0, wall, 63.0, 0.68, -21.5);
+
+    // Physical low-wall colliders match actual rendered stone height (zero invisible sky walls!)
+    // East, South-East, and South-West corners remain OPEN so every visible park/bank is reachable.
+    this._col(-75.2, -73.8, 12.0, 24.2, 0, 1.45, false, 'outer_west_n');
+    this._col(-75.2, -73.8, 37.2, 51.8, 0, 1.45, false, 'outer_west_s');
+    this._col(-73.8, -54.0, 11.6, 12.8, 0, 1.45, false, 'outer_nw_w');
+    this._col(-41.0, -34.5, 11.6, 12.8, 0, 1.45, false, 'outer_nw_e');
+    this._col(-35.5, -11.5, 78.4, 79.6, 0, 1.45, false, 'outer_south_w');
+    this._col(2.8, 21.2, 78.4, 79.6, 0, 1.45, false, 'outer_south_mid');
+    this._col(34.5, 39.0, -22.2, -20.8, 0, 1.45, false, 'outer_ne_w');
+    this._col(51.5, 74.5, -22.2, -20.8, 0, 1.45, false, 'outer_ne_e');
   }
 
   cycleCarouselSpeed() {

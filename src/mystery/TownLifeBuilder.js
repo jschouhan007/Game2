@@ -78,6 +78,11 @@ export class TownLifeBuilder {
       { tint: '#d99b26', hair: 0x221712, skin: 0xd8a07c, isFemale: false, pts: [[-12, 60.5], [4, 60.5], [4, 72.5], [-12, 72.5]], speed: 1.42 },
       // Marigold Lane sidewalk stroll
       { tint: '#4f7a9e', hair: 0x452c1b, skin: 0xe4b898, isFemale: true, pts: [[-14, 38.2], [18, 38.2]], speed: 1.22 },
+      // Animated pedestrians crossing all 4 sides of the Grand Prix open gates!
+      { tint: '#b84238', hair: 0x1d1411, skin: 0xdca580, isFemale: true, pts: [[-4, 83], [-4, 111]], speed: 1.4 },
+      { tint: '#2d6e58', hair: 0x17120f, skin: 0xc28660, isFemale: false, pts: [[8, -42], [8, -68]], speed: 1.38 },
+      { tint: '#d48a28', hair: 0x261a14, skin: 0xe3b18d, isFemale: true, pts: [[-82, 30], [-111, 30]], speed: 1.35 },
+      { tint: '#385d8c', hair: 0x1f1916, skin: 0xdba682, isFemale: false, pts: [[92, 30], [119, 30]], speed: 1.42 },
     ];
     routes.forEach((r, idx) => {
       const rig = createNPCRig({
@@ -241,6 +246,18 @@ export class TownLifeBuilder {
       g.add(post, cap, card, seal, badge);
       this.root.add(g);
       this.stampMeshes.set(s.id, { group: g, badge, seal });
+      if (this.v?.colliders) {
+        this.v.colliders.push({
+          x0: s.x - 0.34,
+          x1: s.x + 0.34,
+          z0: s.z - 0.34,
+          z1: s.z + 0.34,
+          y0: baseY,
+          y1: baseY + 1.25,
+          blockCam: false,
+          tag: `stamp_${s.id}`,
+        });
+      }
     });
   }
 

@@ -727,10 +727,12 @@ function VillageMapModal({
   collectedStamps,
   vehiclesList = [],
   racing = null,
+  tram = null,
   onJump,
   onRaceNow,
   onClose,
 }) {
+  const [mapFocus, setMapFocus] = useState('all'); // 'all' | 'marigold' | 'nusantara' | 'tokyo'
   const stampSet = new Set(collectedStamps);
   const px = Number.isFinite(playerPos?.x) ? playerPos.x : 0;
   const pz = Number.isFinite(playerPos?.z) ? playerPos.z : 33.5;
@@ -740,41 +742,171 @@ function VillageMapModal({
     Array.isArray(racing?.gpLoopPoints) && racing.gpLoopPoints.length > 2
       ? racing.gpLoopPoints.map(([gx, gz]) => `${gx.toFixed(1)},${gz.toFixed(1)}`).join(' ')
       : '';
+  const tramPointsStr =
+    Array.isArray(tram?.loopPoints) && tram.loopPoints.length > 2
+      ? tram.loopPoints.map(([tx, tz]) => `${tx.toFixed(1)},${tz.toFixed(1)}`).join(' ')
+      : '';
   const gpStars = Array.isArray(racing?.gpStars) ? racing.gpStars : [];
   const starsGot = racing?.starsCollected ?? 0;
   const starsTotal = racing?.starsTotal ?? 8;
 
+  const viewBoxes = {
+    all: '-302 -266 476 404',
+    marigold: '-122 -72 286 198',
+    nusantara: '-128 -258 260 176',
+    tokyo: '-292 -144 170 218',
+  };
+  const activeViewBox = viewBoxes[mapFocus] || viewBoxes.all;
+
+  const extraJumpSectors = [
+    { id: 'nusantara', label: 'Nusantara Split Gate', city: 'Nusantara' },
+    { id: 'nusantara_alun', label: 'Royal Alun-Alun', city: 'Nusantara' },
+    { id: 'nusantara_market', label: 'Pasar & Gamelan', city: 'Nusantara' },
+    { id: 'nusantara_transit', label: 'Transit & Towers', city: 'Nusantara' },
+    { id: 'little_tokyo', label: 'Sakura Dori', city: 'Little Tokyo' },
+    { id: 'tokyo_shrine', label: 'Shinto Shrine', city: 'Little Tokyo' },
+    { id: 'tokyo_yatai', label: 'Yatai Alley', city: 'Little Tokyo' },
+    { id: 'tokyo_sento', label: 'Sento & Flats', city: 'Little Tokyo' },
+    { id: 'station', label: 'Grand Station', city: 'Transit' },
+  ];
+
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#1e242b]/45 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-[#b8893a]/70 bg-[#faf6ee] text-[#1e242b] shadow-2xl">
-        <div className="flex items-start justify-between border-b border-[#b8893a]/35 px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col border border-[#b8893a]/70 bg-[#faf6ee] text-[#1e242b] shadow-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#b8893a]/35 px-6 py-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#a8323e]">
-              Illustrated Town Map · {collectedStamps.length}/{GOLDEN_STAMPS.length} Stamps · {starsGot}/{starsTotal} Stars
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-[#a8323e] tabular-nums">
+              Three-City Atlas · {collectedStamps.length}/{GOLDEN_STAMPS.length} Stamps · {starsGot}/{starsTotal} Stars
             </p>
-            <h2 className="mt-0.5 font-display text-2xl font-bold">Marigold Village & Grand Prix Circuit</h2>
+            <h2 className="mt-0.5 font-display text-2xl font-bold">
+              Marigold · Nusantara · Little Tokyo
+            </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer border border-[#1e242b]/18 p-2 text-[#5d646b] hover:border-[#a8323e] hover:text-[#1e242b]"
-            aria-label="Close Village Map"
-          >
-            <IconClose />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 border border-[#b8893a]/40 bg-[#f4ead4] p-0.5">
+              {[
+                { id: 'all', label: 'All Cities' },
+                { id: 'marigold', label: 'Marigold' },
+                { id: 'nusantara', label: 'Nusantara' },
+                { id: 'tokyo', label: 'Little Tokyo' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMapFocus(tab.id)}
+                  className={`cursor-pointer px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                    mapFocus === tab.id
+                      ? 'bg-[#a8323e] text-[#faf6ee]'
+                      : 'text-[#1e242b] hover:bg-[#e9dcc0]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="cursor-pointer border border-[#1e242b]/18 p-2 text-[#5d646b] hover:border-[#a8323e] hover:text-[#1e242b]"
+              aria-label="Close World Map"
+            >
+              <IconClose />
+            </button>
+          </div>
         </div>
 
         <div className="jeetu-scroll overflow-y-auto p-5 sm:p-6">
-          <div className="relative overflow-hidden border border-[#b8893a]/60 bg-[#f4ead4]">
-            <svg viewBox="-122 -72 246 196" className="block h-auto w-full select-none">
+          <div className="relative overflow-hidden border border-[#b8893a]/60 bg-[#dfe9d4]">
+            <svg viewBox={activeViewBox} className="block h-auto w-full select-none">
               <defs>
-                <pattern id="mapGrid" width="12" height="12" patternUnits="userSpaceOnUse">
-                  <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#b8893a" strokeWidth="0.18" opacity="0.35" />
+                <pattern id="mapGrid" width="16" height="16" patternUnits="userSpaceOnUse">
+                  <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#809270" strokeWidth="0.22" opacity="0.32" />
                 </pattern>
               </defs>
+              <rect x="-320" y="-280" width="520" height="440" fill="#d9e4cc" />
+              <rect x="-320" y="-280" width="520" height="440" fill="url(#mapGrid)" />
 
-              <rect x="-122" y="-72" width="246" height="196" fill="#efe3c8" />
-              <rect x="-122" y="-72" width="246" height="196" fill="url(#mapGrid)" />
+              {/* ==================== CONNECTING HIGHWAYS & OVERPASS BRIDGES ==================== */}
+              {/* Route C: Sakura–Nusantara Connector Highway */}
+              <rect x="-140" y="-118" width="38" height="12" fill="#4e545c" stroke="#d9a441" strokeWidth="0.55" />
+              <line x1="-138" y1="-112" x2="-104" y2="-112" stroke="#faf6ee" strokeWidth="0.6" strokeDasharray="3 3" />
+              <text x="-121" y="-121" textAnchor="middle" fontSize="3.4" fontWeight="700" fill="#243c2f">
+                FRIENDSHIP HWY
+              </text>
+
+              {/* ==================== CITY 2: NUSANTARA HERITAGE CITY (NORTH) ==================== */}
+              <g onClick={() => onJump('nusantara')} style={{ cursor: 'pointer' }}>
+                <rect x="-110" y="-245" width="220" height="150" rx="3" fill="#c7d6b3" stroke="#7d6237" strokeWidth="1.0" />
+                {/* 3 E-W Avenues + 5 N-S Streets */}
+                {[-102, -152, -202].map((az) => (
+                  <rect key={az} x="-110" y={az - 5} width="220" height="10" fill="#434850" />
+                ))}
+                {[-82, -34, 8, 54, 94].map((sx) => (
+                  <rect key={sx} x={sx - 4.8} y="-208" width="9.6" height="112" fill="#434850" />
+                ))}
+                {/* 6 Themed City Blocks */}
+                <rect x="-74" y="-144" width="34" height="34" rx="1.5" fill="#d9a47f" stroke="#3b352c" strokeWidth="0.6" />
+                <text x="-57" y="-125" textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#2b2016">Shophouse</text>
+                <rect x="-26" y="-144" width="72" height="34" rx="1.5" fill="#e5d7b8" stroke="#3b352c" strokeWidth="0.6" />
+                <text x="10" y="-125" textAnchor="middle" fontSize="4.2" fontWeight="700" fill="#3a2c18">Split Gate Plaza</text>
+                <rect x="61" y="-144" width="26" height="34" rx="1.5" fill="#b4bac0" stroke="#3b352c" strokeWidth="0.6" />
+                <text x="74" y="-125" textAnchor="middle" fontSize="3.4" fontWeight="700" fill="#1f252b">Transit</text>
+                <rect x="-74" y="-194" width="34" height="34" rx="1.5" fill="#c7d0c0" stroke="#3b352c" strokeWidth="0.6" />
+                <text x="-57" y="-175" textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#233022">Civic Block</text>
+                <rect x="-26" y="-194" width="72" height="34" rx="1.5" fill="#dfcfad" stroke="#7a5d29" strokeWidth="0.8" />
+                <rect x="-22" y="-184" width="16" height="14" fill="#3b8da5" />
+                <circle cx="8" cy="-177" r="4.5" fill="#c2933f" stroke="#2b241c" strokeWidth="0.6" />
+                <text x="19" y="-175" textAnchor="start" fontSize="3.8" fontWeight="700" fill="#2e2414">Monas · Borobudur</text>
+                <rect x="61" y="-194" width="26" height="34" rx="1.5" fill="#e0a972" stroke="#3b352c" strokeWidth="0.6" />
+                <text x="74" y="-175" textAnchor="middle" fontSize="3.4" fontWeight="700" fill="#3a2410">Pasar</text>
+                <text x="0" y="-228" textAnchor="middle" fontSize="6.5" fontWeight="700" letterSpacing="0.8" fill="#4f3b1f">
+                  CITY 2 · NUSANTARA HERITAGE CITY
+                </text>
+                <text x="0" y="-216" textAnchor="middle" fontSize="3.5" fontWeight="600" fill="#3d5a35">
+                  Rice Terraces & Volcano Backdrop
+                </text>
+              </g>
+
+              {/* ==================== CITY 3: LITTLE TOKYO (WEST) ==================== */}
+              <g onClick={() => onJump('little_tokyo')} style={{ cursor: 'pointer' }}>
+                <rect x="-280" y="-135" width="144" height="200" rx="3" fill="#cfe0c4" stroke="#b93226" strokeWidth="1.0" />
+                {/* E-W Avenues + N-S Streets */}
+                {[30, -54, -112].map((az) => (
+                  <rect key={az} x="-280" y={az - 5.5} width="144" height="11" fill="#4e545c" />
+                ))}
+                {[-256, -208, -164].map((sx) => (
+                  <rect key={sx} x={sx - 5} y="-122" width="10" height="176" fill="#4e545c" />
+                ))}
+                {/* Shrine Precinct */}
+                <rect x="-235" y="-102" width="54" height="36" rx="2" fill="#e4ddd0" stroke="#b93226" strokeWidth="0.8" />
+                <text x="-208" y="-83" textAnchor="middle" fontSize="4.1" fontWeight="700" fill="#9c261c">Shinto Shrine</text>
+                <circle cx="-246" cy="-84" r="6.8" fill="#3b8ea5" stroke="#858c85" strokeWidth="0.7" />
+                {/* Sento & Apartments */}
+                <rect x="-249" y="-44" width="35" height="38" rx="1.5" fill="#d0d4d8" stroke="#3c434a" strokeWidth="0.6" />
+                <text x="-231" y="-23" textAnchor="middle" fontSize="3.4" fontWeight="700" fill="#242b33">Apartments</text>
+                <rect x="-198" y="-44" width="26" height="38" rx="1.5" fill="#d9cbb8" stroke="#3c434a" strokeWidth="0.6" />
+                <text x="-185" y="-23" textAnchor="middle" fontSize="3.4" fontWeight="700" fill="#2d261e">Sento</text>
+                {/* Sakura Dori Shops + Yatai Alley */}
+                <rect x="-250" y="13" width="80" height="9" rx="1" fill="#e8c8c0" stroke="#3c352f" strokeWidth="0.5" />
+                <rect x="-250" y="42" width="80" height="14" rx="1" fill="#e4b0a2" stroke="#3c352f" strokeWidth="0.5" />
+                <text x="-210" y="51" textAnchor="middle" fontSize="3.8" fontWeight="700" fill="#4f1c16">Yatai Alley</text>
+                {/* Sakura blossom accent dots */}
+                {[[-220, -68], [-196, -68], [-224, -98], [-192, -98], [-248, 2], [-170, 2]].map(([sx, sz], i) => (
+                  <circle key={i} cx={sx} cy={sz} r="3.4" fill="#f5a9bc" opacity="0.88" />
+                ))}
+                <text x="-208" y="-122" textAnchor="middle" fontSize="6.0" fontWeight="700" letterSpacing="0.6" fill="#9c261c">
+                  CITY 3 · LITTLE TOKYO
+                </text>
+              </g>
+
+              {/* East Grand Railway Station */}
+              <g onClick={() => onJump('station')} style={{ cursor: 'pointer' }}>
+                <rect x="130" y="-26" width="22" height="52" rx="1.8" fill="#8b6232" stroke="#faf6ee" strokeWidth="0.8" />
+                <line x1="143.2" y1="-60" x2="143.2" y2="55" stroke="#3a4046" strokeWidth="2.4" strokeDasharray="3 2" />
+                <text x="141" y="3" textAnchor="middle" fontSize="3.2" fontWeight="700" fill="#faf6ee" transform="rotate(-90 141 3)">
+                  SPACE STATION
+                </text>
+              </g>
 
               {/* Outer Monaco-Style Grand Prix Circuit */}
               {gpPointsStr && (
@@ -969,10 +1101,64 @@ function VillageMapModal({
                 );
               })}
 
+              {/* Elevated Overpass Bridges drawn ON TOP of Grand Prix & Outer Tram Loop */}
+              <rect x="39.5" y="-102" width="11" height="86" fill="#464a52" stroke="#d9a441" strokeWidth="0.8" />
+              <rect x="-152" y="24.5" width="84" height="11" fill="#4e545c" stroke="#c8372b" strokeWidth="0.8" />
+
+              {/* Open Crossing Gates on ALL 4 sides of the Grand Prix Circuit */}
+              {(racing?.gpGates || []).map((gt) => {
+                const horiz = gt.side === 'east' || gt.side === 'west';
+                return (
+                  <g key={gt.id} transform={`translate(${gt.x}, ${gt.z})`}>
+                    <rect
+                      x={horiz ? -6.5 : -4.2}
+                      y={horiz ? -4.2 : -6.5}
+                      width={horiz ? 13.0 : 8.4}
+                      height={horiz ? 8.4 : 13.0}
+                      fill="#f5be38"
+                      stroke="#1e242b"
+                      strokeWidth="0.55"
+                      opacity="0.95"
+                    />
+                    <line
+                      x1={horiz ? -5.0 : 0}
+                      y1={horiz ? 0 : -5.0}
+                      x2={horiz ? 5.0 : 0}
+                      y2={horiz ? 0 : 5.0}
+                      stroke="#faf6ee"
+                      strokeWidth="1.2"
+                      strokeDasharray="1.8 1.5"
+                    />
+                  </g>
+                );
+              })}
+
+              {/* Dedicated Outer Perimeter Commuter Tram Loop */}
+              {tramPointsStr && (
+                <polygon
+                  points={tramPointsStr}
+                  fill="none"
+                  stroke="#2d6a4f"
+                  strokeWidth="2.0"
+                  strokeDasharray="5.0 2.8"
+                  strokeLinejoin="round"
+                  opacity="0.95"
+                />
+              )}
+              {(tram?.stops || []).map((st) => (
+                <g key={st.id} transform={`translate(${st.x}, ${st.z})`}>
+                  <rect x="-3.4" y="-3.4" width="6.8" height="6.8" rx="1.2" fill="#2d6a4f" stroke="#faf6ee" strokeWidth="0.8" />
+                  <text y="1.1" textAnchor="middle" fontSize="3.2" fontWeight="700" fill="#faf6ee">T</text>
+                </g>
+              ))}
+              {tram && Number.isFinite(tram.tramX) && (
+                <circle cx={tram.tramX} cy={tram.tramZ} r="3.6" fill="#f5be38" stroke="#1e242b" strokeWidth="0.8" />
+              )}
+
               {/* Live Moving Jeetu Pin + Direction Arrow */}
               <g transform={`translate(${px}, ${pz}) rotate(${arrowDeg})`}>
-                <circle r="2.7" fill="#faf6ee" stroke="#1e242b" strokeWidth="0.65" />
-                <polygon points="0,3.8 -1.8,-1.5 0,-0.4 1.8,-1.5" fill="#a8323e" stroke="#faf6ee" strokeWidth="0.35" />
+                <circle r="3.4" fill="#faf6ee" stroke="#1e242b" strokeWidth="0.8" />
+                <polygon points="0,4.8 -2.1,-1.8 0,-0.5 2.1,-1.8" fill="#a8323e" stroke="#faf6ee" strokeWidth="0.4" />
               </g>
             </svg>
           </div>
@@ -1026,7 +1212,7 @@ function VillageMapModal({
                 Quick Visit Sectors
               </p>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {QUICK_JUMP_SECTORS.map((q) => {
+                {[...QUICK_JUMP_SECTORS, ...extraJumpSectors].map((q) => {
                   const isHere = zone?.id === q.id;
                   return (
                     <button
@@ -1861,6 +2047,11 @@ export function MysteryHUD({ snapshot, actions }) {
     armory = null,
     activeBook = null,
     cupcakesCollected = 0,
+    worldMode = 'village',
+    rideProgress = 0,
+    rideCam = 'chase',
+    reunionCardOpen = false,
+    tram = null,
     toast,
     muted,
     settings = {
@@ -2041,19 +2232,43 @@ export function MysteryHUD({ snapshot, actions }) {
               </div>
 
               <nav className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-                {!activeVehicle && (
+                {!activeVehicle && worldMode === 'village' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMap(false);
+                        setShowWardrobe(false);
+                        setShowRangeCard(false);
+                        actions.spawnSupercarAtTrack();
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#a8323e] bg-[#a8323e] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8c2832]"
+                      aria-label="Race Supercars on Track"
+                    >
+                      <span>Race</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMap(false);
+                        setShowWardrobe(false);
+                        setShowRangeCard(false);
+                        actions.jumpToRoom('station');
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#b8893a] bg-[#2a3340] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#f7efe0] shadow-sm transition hover:bg-[#1e242b]"
+                      aria-label="Go to Grand Railway Station"
+                    >
+                      <span>Station</span>
+                    </button>
+                  </>
+                )}
+                {worldMode === 'planet_roam' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowMap(false);
-                      setShowWardrobe(false);
-                      setShowRangeCard(false);
-                      actions.spawnSupercarAtTrack();
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#a8323e] bg-[#a8323e] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#faf6ee] shadow-sm transition hover:bg-[#8c2832]"
-                    aria-label="Race Supercars on Track"
+                    onClick={actions.returnFromPlanet}
+                    className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#b8893a] bg-[#2a3340] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#f7efe0] shadow-sm transition hover:bg-[#1e242b]"
                   >
-                    <span>Race</span>
+                    <span>Return to Village</span>
                   </button>
                 )}
                 {!activeVehicle && armory?.unlockedCard && (
@@ -2257,42 +2472,91 @@ export function MysteryHUD({ snapshot, actions }) {
                   </div>
                 )}
 
-                {/* Compact Daylight Corner Minimap (desktop + landscape mobile) */}
-                {gpPts && (
-                  <div className="pointer-events-none fixed right-3 top-28 z-10 hidden w-36 overflow-hidden border border-[#b8893a]/70 bg-[#efe3c8]/92 shadow-md sm:block">
-                    <svg viewBox="-118 -68 238 182" className="block h-auto w-full">
-                      <polygon
-                        points={gpPts}
-                        fill="none"
-                        stroke="#34383f"
-                        strokeWidth="12"
-                        strokeLinejoin="round"
-                      />
-                      <polygon
-                        points={gpPts}
-                        fill="none"
-                        stroke="#faf6ee"
-                        strokeWidth="1.2"
-                        strokeDasharray="4 4"
-                        strokeLinejoin="round"
-                        opacity="0.7"
-                      />
-                      <rect x="-2" y="88" width="4" height="16" fill="#a8323e" />
-                      {(racing.gpStars || []).map((st) =>
-                        st.collected ? null : (
-                          <circle key={st.id} cx={st.x} cy={st.z} r="5.2" fill="#f5be38" stroke="#1e242b" strokeWidth="1.2" />
-                        )
-                      )}
-                      {(racing.rivals || []).map((rv) => (
-                        <circle key={rv.id} cx={rv.x} cy={rv.z} r="4.8" fill={rv.color} stroke="#faf6ee" strokeWidth="1.2" />
-                      ))}
-                      <g transform={`translate(${playerPos?.x ?? 0}, ${playerPos?.z ?? 33}) rotate(${pDeg})`}>
-                        <polygon points="0,8 -5,-4 0,-1 5,-4" fill="#e02438" stroke="#faf6ee" strokeWidth="1.2" />
-                      </g>
-                    </svg>
-                  </div>
-                )}
+                {/* Live Three-City Corner Minimap Radar (always visible while exploring!) */}
               </>
+            );
+          })()}
+
+          {state === M_STATES.PLAYING && !showMap && !showWardrobe && !photoMode && worldMode === 'village' && (() => {
+            const px = playerPos?.x ?? 0;
+            const pz = playerPos?.z ?? 33;
+            const pDeg = (-(playerPos?.yaw ?? 0) * 180) / Math.PI;
+            const cityLabel =
+              px < -134
+                ? 'Little Tokyo'
+                : pz < -88
+                ? 'Nusantara'
+                : px > 128
+                ? 'Railway'
+                : racing?.onTrack
+                ? 'Grand Prix'
+                : 'Marigold';
+            const gpPts = Array.isArray(racing?.gpLoopPoints) && racing.gpLoopPoints.length > 2
+              ? racing.gpLoopPoints.map(([gx, gz]) => `${gx.toFixed(1)},${gz.toFixed(1)}`).join(' ')
+              : '';
+            const trPts = Array.isArray(tram?.loopPoints) && tram.loopPoints.length > 2
+              ? tram.loopPoints.map(([tx, tz]) => `${tx.toFixed(1)},${tz.toFixed(1)}`).join(' ')
+              : '';
+            const stamped = new Set(collectedStamps);
+            const rSpanX = 240;
+            const rSpanZ = 190;
+            const vx = px - rSpanX * 0.5;
+            const vz = pz - rSpanZ * 0.5;
+            return (
+              <button
+                type="button"
+                onClick={() => setShowMap(true)}
+                aria-label="Open Three-City Atlas"
+                className="pointer-events-auto fixed right-3 top-28 z-10 hidden w-44 cursor-pointer overflow-hidden border border-[#b8893a]/85 bg-[#efe3c8] text-left shadow-md transition hover:border-[#a8323e] sm:block"
+              >
+                <div className="flex items-center justify-between border-b border-[#b8893a]/40 bg-[#2a3340] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#faf6ee]">
+                  <span>{cityLabel}</span>
+                  <span className="text-[#f5be38]">M</span>
+                </div>
+                <svg viewBox={`${vx.toFixed(1)} ${vz.toFixed(1)} ${rSpanX} ${rSpanZ}`} className="block h-auto w-full bg-[#d9e4cc]">
+                  {/* City 2 Nusantara, City 3 Little Tokyo, City 1 Marigold blocks */}
+                  <rect x="-110" y="-245" width="220" height="150" rx="4" fill="#c7d6b3" stroke="#7d6237" strokeWidth="1.6" />
+                  <rect x="-280" y="-135" width="144" height="200" rx="4" fill="#cfe0c4" stroke="#b93226" strokeWidth="1.6" />
+                  <rect x="-74" y="-22" width="150" height="101" rx="3" fill="#e5d9be" stroke="#8e7a5d" strokeWidth="1.2" />
+                  <rect x="54" y="11" width="12" height="42" fill="#4aa3b5" />
+                  <rect x="130" y="-26" width="22" height="52" fill="#8b6232" />
+                  {/* Overpass bridges */}
+                  <rect x="39.5" y="-102" width="11" height="86" fill="#4b5058" stroke="#d9a441" strokeWidth="1.4" />
+                  <rect x="-152" y="24.5" width="84" height="11" fill="#4b5058" stroke="#c8372b" strokeWidth="1.4" />
+                  {/* Grand Prix loop */}
+                  {gpPts && (
+                    <polygon points={gpPts} fill="none" stroke="#34383f" strokeWidth="10" strokeLinejoin="round" />
+                  )}
+                  {/* 8 Open Crossing Gates */}
+                  {(racing?.gpGates || []).map((gt) => (
+                    <rect key={gt.id} x={gt.x - 4.5} y={gt.z - 4.5} width="9" height="9" fill="#f5be38" stroke="#1e242b" strokeWidth="1.0" />
+                  ))}
+                  {/* Outer Tram Loop */}
+                  {trPts && (
+                    <polygon points={trPts} fill="none" stroke="#2d6a4f" strokeWidth="2.8" strokeDasharray="6 4" strokeLinejoin="round" />
+                  )}
+                  {(tram?.stops || []).map((st) => (
+                    <rect key={st.id} x={st.x - 3.8} y={st.z - 3.8} width="7.6" height="7.6" rx="1.4" fill="#2d6a4f" stroke="#faf6ee" strokeWidth="1.1" />
+                  ))}
+                  {tram && Number.isFinite(tram.tramX) && (
+                    <circle cx={tram.tramX} cy={tram.tramZ} r="4.8" fill="#f5be38" stroke="#1e242b" strokeWidth="1.3" />
+                  )}
+                  {/* Uncollected Golden Stamps */}
+                  {GOLDEN_STAMPS.map((s) =>
+                    stamped.has(s.id) ? null : (
+                      <circle key={s.id} cx={s.x} cy={s.z} r="4.2" fill="#a8323e" stroke="#faf6ee" strokeWidth="1.2" />
+                    )
+                  )}
+                  {/* GP Rivals */}
+                  {(racing?.rivals || []).map((rv) => (
+                    <circle key={rv.id} cx={rv.x} cy={rv.z} r="4.2" fill={rv.color} stroke="#faf6ee" strokeWidth="1.0" />
+                  ))}
+                  {/* Live Player Arrow */}
+                  <g transform={`translate(${px}, ${pz}) rotate(${pDeg})`}>
+                    <polygon points="0,8.5 -5.2,-4.5 0,-1.5 5.2,-4.5" fill="#c82432" stroke="#faf6ee" strokeWidth="1.4" />
+                  </g>
+                </svg>
+              </button>
             );
           })()}
 
@@ -2510,6 +2774,7 @@ export function MysteryHUD({ snapshot, actions }) {
           collectedStamps={collectedStamps}
           vehiclesList={vehiclesList}
           racing={racing}
+          tram={tram}
           onJump={(zoneId) => {
             setShowMap(false);
             actions.jumpToRoom(zoneId);
@@ -2534,6 +2799,134 @@ export function MysteryHUD({ snapshot, actions }) {
           actions={actions}
           onClose={() => setShowRangeCard(false)}
         />
+      )}
+
+      {/* ---------------- SPACE EXPRESS RIDE HUD ---------------- */}
+      {(worldMode === 'rail_depart' ||
+        worldMode === 'space_ascent' ||
+        worldMode === 'space_cruise' ||
+        worldMode === 'planet_landing') && (
+        <div className="pointer-events-auto fixed bottom-6 left-1/2 z-30 flex w-[92vw] max-w-xl -translate-x-1/2 flex-col gap-2 border border-[#b8893a]/75 bg-[#faf6ee]/97 px-5 py-3.5 text-[#1e242b] shadow-2xl">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#a8323e]">
+                Marigold Space Express · Route 001
+              </p>
+              <p className="font-display text-lg font-bold leading-snug">
+                {worldMode === 'rail_depart'
+                  ? 'Departing Grand Terminal on Steel Rails'
+                  : worldMode === 'space_ascent'
+                  ? 'Booster Rings Ignited — Ascending Through Clouds'
+                  : worldMode === 'space_cruise'
+                  ? 'Gliding Past Earth Toward the Verdant Planet'
+                  : 'Soft Touchdown on the Emerald Meadow'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={actions.cycleRideCamera}
+                className="cursor-pointer border border-[#b8893a]/65 bg-[#f4ebdc] px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#1e242b] hover:border-[#a8323e]"
+              >
+                Cam: {rideCam}
+              </button>
+              <button
+                type="button"
+                onClick={actions.skipTrainRide}
+                className="cursor-pointer bg-[#a8323e] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#faf6ee] hover:bg-[#8d2833]"
+              >
+                Skip
+              </button>
+            </div>
+          </div>
+          <div className="h-2 w-full overflow-hidden border border-[#b8893a]/40 bg-[#e9dfd0]">
+            <div
+              className="h-full bg-[#a8323e] transition-all duration-150"
+              style={{
+                width: `${Math.round(
+                  (worldMode === 'rail_depart'
+                    ? rideProgress * 0.25
+                    : worldMode === 'space_ascent'
+                    ? 0.25 + rideProgress * 0.25
+                    : worldMode === 'space_cruise'
+                    ? 0.5 + rideProgress * 0.3
+                    : 0.8 + rideProgress * 0.2) * 100
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- INTER-CITY COMMUTER TRAM RIDE HUD ---------------- */}
+      {tram?.active && worldMode === 'village' && (
+        <div className="pointer-events-auto fixed bottom-6 left-1/2 z-30 flex w-[min(92vw,540px)] -translate-x-1/2 flex-wrap items-center justify-between gap-3 border border-[#2d6a4f]/70 bg-[#faf6ee]/95 px-4 py-3 shadow-2xl">
+          <div>
+            <p className="text-[10px] font-semibold tracking-[0.14em] text-[#2d6a4f]">
+              Inter-City Commuter Tram · {tram.waiting ? `Stopped at ${tram.stopName}` : `Next: ${tram.nextStopName}`}
+            </p>
+            <p className="font-display text-sm font-bold text-[#1e242b]">
+              {tram.waiting ? tram.stopCity : 'Marigold · Little Tokyo · Nusantara'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={actions.cycleTramCamera}
+              className="cursor-pointer border border-[#b8893a]/65 bg-[#f4ebdc] px-2.5 py-1.5 text-[10px] font-bold text-[#1e242b] whitespace-nowrap hover:border-[#2d6a4f]"
+            >
+              Cam: {tram.camMode}
+            </button>
+            <button
+              type="button"
+              onClick={actions.skipTramStop}
+              className="cursor-pointer border border-[#2d6a4f]/60 bg-[#eef6f1] px-2.5 py-1.5 text-[10px] font-bold text-[#1e3f30] whitespace-nowrap hover:border-[#2d6a4f]"
+            >
+              Next Stop
+            </button>
+            <button
+              type="button"
+              onClick={actions.exitTram}
+              className="cursor-pointer bg-[#2d6a4f] px-3 py-1.5 text-[10px] font-bold text-[#faf6ee] whitespace-nowrap hover:bg-[#23543e]"
+            >
+              Exit Tram
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- VERDANT PLANET JAIUU REUNION CARD ---------------- */}
+      {reunionCardOpen && worldMode === 'planet_roam' && (
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#1e242b]/35 p-4">
+          <div className="w-full max-w-md border-2 border-[#b8893a] bg-[#faf6ee] p-6 text-center text-[#1e242b] shadow-2xl">
+            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#2e8f57]">
+              Verdant Emerald Planet · Right On Time
+            </p>
+            <h2 className="mt-1 font-display text-3xl font-bold text-[#1e242b]">
+              “You Made It, Jeetu!”
+            </h2>
+            <div className="mx-auto my-3 h-px w-20 bg-[#b8893a]/60" />
+            <p className="font-display text-base italic leading-relaxed text-[#3a3f47]">
+              Jaiuu glances one last time at his brass wristwatch, grins from ear to ear, and waves under the sunlit gazebo. “I sent the Space Express to bring you straight here — Happy Birthday, my favorite traveler.”
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={actions.closeReunionCard}
+                className={btnPrimary}
+              >
+                Explore This Planet
+              </button>
+              <button
+                type="button"
+                onClick={actions.returnFromPlanet}
+                className={btnSecondary}
+              >
+                Board Express Home
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ---------------- TACTILE PUZZLES ---------------- */}
@@ -3177,6 +3570,10 @@ export function MysteryHUD({ snapshot, actions }) {
                   className="h-4 w-4 accent-[#a8323e]"
                 />
               </label>
+
+              <p className="border border-[#b8893a]/25 bg-[#f4ebdc]/60 px-3.5 py-2 text-[10px] leading-relaxed text-[#5d646b]">
+                World Architecture & NPCs: PandhuWibowo/asia-3d-assets (CC BY 4.0), Polyfork Little Tokyo Kit (lucas-martinic/polyfork-catalog), Poly Haven (CC0), Microsoft Rocketbox / ICT-FaceKit (MIT), MakeHuman (CC0), CMU Mocap.
+              </p>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#b8893a]/30 pt-4">
                 {!confirmReset ? (

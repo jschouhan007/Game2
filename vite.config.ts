@@ -70,7 +70,13 @@ export default defineConfig(() => {
               id.includes('/src/mystery/GrandPrixBuilder') ||
               id.includes('/src/mystery/ArmoryBuilder') ||
               id.includes('/src/mystery/StoreDetailsBuilder') ||
-              id.includes('/src/mystery/rangeCard')
+              id.includes('/src/mystery/rangeCard') ||
+              id.includes('/src/mystery/RailwaySpaceBuilder') ||
+              id.includes('/src/mystery/AsiaAssetsManager') ||
+              id.includes('/src/mystery/asiaCatalog') ||
+              id.includes('/src/mystery/LittleTokyoBuilder') ||
+              id.includes('/src/mystery/littleTokyoCatalog') ||
+              id.includes('/src/mystery/InterCityTransitBuilder')
             ) {
               return 'game-world';
             }

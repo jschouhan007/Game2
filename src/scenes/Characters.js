@@ -2291,6 +2291,7 @@ export function createJaiuuRig() {
   setShadow(root);
   return {
     root,
+    parts: { body, head, leftArm, rightArm },
     animate(t, shivering = false, hugging = false) {
       face.blink(t, 1.3);
       if (hugging) {

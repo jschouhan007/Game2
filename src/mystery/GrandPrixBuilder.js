@@ -39,6 +39,26 @@ export const TRACK_MEDALS = {
   bronzeMs: 66000,
 };
 
+/**
+ * Eight open crossing gates around the Grand Prix perimeter circuit (2 per side)
+ * so players can walk or drive directly between Marigold Village, Nusantara,
+ * Little Tokyo, Grand Railway Station, and outer parks from every direction.
+ */
+export const GP_CROSSING_GATES = [
+  // South Straight (z ~ 96)
+  { id: 'S1', side: 'south', x: -4, z: 96, halfW: 6.5, halfD: 15, rotY: 0, label: 'Festival Gate' },
+  { id: 'S2', side: 'south', x: 28, z: 96, halfW: 6.2, halfD: 15, rotY: 0, label: 'Tram Plaza Gate' },
+  // North Back Straight (z ~ -54)
+  { id: 'N1', side: 'north', x: 8, z: -53, halfW: 6.4, halfD: 15, rotY: 0, label: 'Nusantara Royal Gate' },
+  { id: 'N2', side: 'north', x: 45, z: -55, halfW: 6.4, halfD: 15, rotY: 0, label: 'North Bridge Gate' },
+  // West Straight (x ~ -96..-104)
+  { id: 'W1', side: 'west', x: -96, z: 30, halfW: 16, halfD: 6.4, rotY: Math.PI / 2, label: 'Sakura Gate' },
+  { id: 'W2', side: 'west', x: -102, z: 62, halfW: 15, halfD: 6.4, rotY: Math.PI / 2, label: 'West Park Gate' },
+  // East Straight (x ~ 104..108)
+  { id: 'E1', side: 'east', x: 106, z: 30, halfW: 15, halfD: 6.4, rotY: Math.PI / 2, label: 'Station Gate' },
+  { id: 'E2', side: 'east', x: 94, z: -12, halfW: 15, halfD: 6.4, rotY: Math.PI / 2, label: 'Vineyard East Gate' },
+];
+
 export class GrandPrixBuilder {
   constructor(venue) {
     this.v = venue;
@@ -58,6 +78,7 @@ export class GrandPrixBuilder {
     this.confetti = null;
     this.confettiData = [];
     this.gantryLights = [];
+    this.crossingBeacons = [];
     this.rivals = [];
     this.ghostCar = null;
     this._checkeredTex = null;
@@ -97,12 +118,17 @@ export class GrandPrixBuilder {
     return this.samples.filter((_, i) => i % 4 === 0).map((s) => [s.x, s.z]);
   }
 
-  /** Check whether a world point sits inside the two wide open town access ramps. */
+  /** Check whether a world point sits inside any of the 8 open crossing gates across all 4 circuit sides. */
   _isInConnectorGap(x, z) {
-    // South Festival Square connector (x: -10.5..+2.5, z: 72..96)
-    if (x >= -10.5 && x <= 2.5 && z >= 72 && z <= 96) return true;
-    // West Windmill connector (x: -103..-68, z: 25..37)
-    if (x >= -103 && x <= -68 && z >= 25 && z <= 37) return true;
+    for (const g of GP_CROSSING_GATES) {
+      if (Math.abs(x - g.x) <= g.halfW && Math.abs(z - g.z) <= g.halfD) {
+        return true;
+      }
+    }
+    // Wide South Festival Square ramp corridor (x: -10.5..+2.5, z: 72..106)
+    if (x >= -10.5 && x <= 2.5 && z >= 72 && z <= 106) return true;
+    // West Windmill connector ramp corridor (x: -108..-68, z: 24..36)
+    if (x >= -108 && x <= -68 && z >= 24 && z <= 36) return true;
     return false;
   }
 
@@ -452,11 +478,11 @@ export class GrandPrixBuilder {
     for (let i = 0; i < n; i++) {
       const s = this.samples[i];
       const yaw = Math.atan2(s.tx, s.tz);
-      // Curbs on both edges (alternating red/white)
+      // Curbs on both edges (alternating red/white) — open on ALL 8 crossing gates!
       for (const side of [-1, 1]) {
         const cx = s.x + s.rx * (side * (TRACK_HALF_WIDTH + 0.38));
         const cz = s.z + s.rz * (side * (TRACK_HALF_WIDTH + 0.38));
-        if (side === -1 && this._isInConnectorGap(cx, cz)) continue;
+        if (this._isInConnectorGap(cx, cz)) continue;
         this._dummy.position.set(cx, 0.045, cz);
         this._dummy.rotation.set(0, yaw, 0);
         this._dummy.scale.set(1, 1, 1);
@@ -471,8 +497,8 @@ export class GrandPrixBuilder {
           const offset = side * (TRACK_HALF_WIDTH + 2.4);
           const gx = s.x + s.rx * offset;
           const gz = s.z + s.rz * offset;
-          // Leave clean opening at connectors and pit lane entry
-          if (side === -1 && this._isInConnectorGap(gx, gz)) continue;
+          // Leave clean opening on BOTH inner & outer rails at all 8 crossing gates and pit lane!
+          if (this._isInConnectorGap(gx, gz)) continue;
           if (side === -1 && gx >= 2 && gx <= 58 && gz >= 78) continue; // Pit lane open wall east of South Entry
           this._dummy.position.set(gx, 0.62, gz);
           this._dummy.rotation.set(0, yaw, 0);
@@ -484,17 +510,19 @@ export class GrandPrixBuilder {
           this._dummy.updateMatrix();
           postMats.push(this._dummy.matrix.clone());
 
-          // Stacked red/white tire barriers on outer perimeter curves!
+          // Stacked red/white tire barriers on outer perimeter curves (never blocking crossing gates!)
           if (side === 1 && i % 4 === 0) {
             const tx = s.x + s.rx * (TRACK_HALF_WIDTH + 1.85);
             const tz = s.z + s.rz * (TRACK_HALF_WIDTH + 1.85);
-            for (const tier of [0, 1]) {
-              this._dummy.position.set(tx, 0.28 + tier * 0.42, tz);
-              this._dummy.rotation.set(0, 0, 0);
-              this._dummy.scale.set(1, 1, 1);
-              this._dummy.updateMatrix();
-              if ((i / 4 + tier) % 2 === 0) tireRed.push(this._dummy.matrix.clone());
-              else tireWhite.push(this._dummy.matrix.clone());
+            if (!this._isInConnectorGap(tx, tz)) {
+              for (const tier of [0, 1]) {
+                this._dummy.position.set(tx, 0.28 + tier * 0.42, tz);
+                this._dummy.rotation.set(0, 0, 0);
+                this._dummy.scale.set(1, 1, 1);
+                this._dummy.updateMatrix();
+                if ((i / 4 + tier) % 2 === 0) tireRed.push(this._dummy.matrix.clone());
+                else tireWhite.push(this._dummy.matrix.clone());
+              }
             }
           }
         }
@@ -530,6 +558,103 @@ export class GrandPrixBuilder {
     });
     rimCap.instanceMatrix.needsUpdate = true;
     this.group.add(rimCap);
+
+    // Painted zebra crosswalks + flashing amber crossing beacons at ALL 8 open gates!
+    this._buildCrossingGates();
+  }
+
+  _buildCrossingGates() {
+    const zebraMat = new THREE.MeshStandardMaterial({ color: 0xf4f2eb, roughness: 0.78 });
+    const apronMat = new THREE.MeshStandardMaterial({ color: 0x525760, roughness: 0.9 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x262b32, roughness: 0.5, metalness: 0.65 });
+    const housingMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.55 });
+    const yellowCap = new THREE.MeshStandardMaterial({ color: 0xf0b528, roughness: 0.45 });
+
+    GP_CROSSING_GATES.forEach((gate, gIdx) => {
+      const { sample } = this.getNearestTrackSample(gate.x, gate.z);
+      if (!sample) return;
+      const yaw = Math.atan2(sample.tx, sample.tz);
+      const grp = new THREE.Group();
+      grp.position.set(sample.x, 0, sample.z);
+      grp.rotation.y = yaw;
+
+      // Cross-road apron connecting inner & outer edges cleanly
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 8.5, 0.035, 8.2), apronMat);
+      apron.position.y = 0.005;
+      apron.receiveShadow = true;
+      grp.add(apron);
+
+      // Crisp white zebra crossing bars across asphalt
+      for (let oz = -3.0; oz <= 3.0; oz += 1.2) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 - 1.2, 0.025, 0.62), zebraMat);
+        bar.position.set(0, 0.03, oz);
+        bar.receiveShadow = true;
+        grp.add(bar);
+      }
+
+      // Flashing amber crossing warning signposts flanking both outer sides of the gate
+      for (const side of [-1, 1]) {
+        for (const endZ of [-4.6, 4.6]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.6, 8), poleMat);
+          post.position.set(side * (TRACK_HALF_WIDTH + 2.85), 1.8, endZ);
+          post.castShadow = true;
+          grp.add(post);
+
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.45), yellowCap);
+          base.position.set(side * (TRACK_HALF_WIDTH + 2.85), 0.18, endZ);
+          grp.add(base);
+
+          const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.88, 0.28), housingMat);
+          head.position.set(side * (TRACK_HALF_WIDTH + 2.85), 3.7, endZ);
+          grp.add(head);
+
+          // Twin alternating flashing amber lenses (matte bright color swap, zero bloom!)
+          const topMat = new THREE.MeshStandardMaterial({ color: 0xf5b828, roughness: 0.28, metalness: 0.1 });
+          const botMat = new THREE.MeshStandardMaterial({ color: 0x4b3812, roughness: 0.35, metalness: 0.1 });
+          const lTop = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10), topMat);
+          lTop.rotation.x = Math.PI / 2;
+          lTop.position.set(side * (TRACK_HALF_WIDTH + 2.85), 3.9, endZ);
+          const lBot = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10), botMat);
+          lBot.rotation.x = Math.PI / 2;
+          lBot.position.set(side * (TRACK_HALF_WIDTH + 2.85), 3.5, endZ);
+          grp.add(lTop, lBot);
+          this.crossingBeacons.push({ topMat, botMat, phase: gIdx * 0.7 + (side > 0 ? 0.5 : 0) });
+
+          // Compact solid pole collider so vehicles & walkers respect crossing posts
+          if (this.v?.colliders) {
+            const wx = sample.x + sample.rx * (side * (TRACK_HALF_WIDTH + 2.85)) + sample.tx * endZ;
+            const wz = sample.z + sample.rz * (side * (TRACK_HALF_WIDTH + 2.85)) + sample.tz * endZ;
+            this.v.colliders.push({
+              x0: wx - 0.28,
+              x1: wx + 0.28,
+              z0: wz - 0.28,
+              z1: wz + 0.28,
+              y0: 0,
+              y1: 4.0,
+              blockCam: false,
+              tag: `gp_post_${gate.id}`,
+            });
+          }
+        }
+      }
+
+      // Clean crossing sign plaque on one outer post
+      const signMat = this.pbr.signTexture('CROSSING GATE', {
+        bg: '#1c2430',
+        fg: '#faf2dc',
+        sub: gate.label.toUpperCase(),
+        border: '#f0b528',
+        width: 384,
+        height: 112,
+      });
+      const signF = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.76), signMat);
+      signF.position.set(TRACK_HALF_WIDTH + 2.85, 4.45, 4.6);
+      const signB = signF.clone();
+      signB.rotation.y = Math.PI;
+      grp.add(signF, signB);
+
+      this.group.add(grp);
+    });
   }
 
   _buildStartFinishAndPitLane() {
@@ -1095,6 +1220,16 @@ export class GrandPrixBuilder {
       if (!s.collected) {
         s.starMesh.rotation.y = t * 2.2 + i * 0.8;
         s.starMesh.position.y = Math.sin(t * 2.8 + i) * 0.14;
+      }
+    }
+
+    // Alternating flashing amber warning lights on all 8 open crossing gates
+    if (this.crossingBeacons.length) {
+      for (let i = 0; i < this.crossingBeacons.length; i++) {
+        const cb = this.crossingBeacons[i];
+        const on = Math.sin(t * 5.2 + cb.phase) >= 0;
+        cb.topMat.color.setHex(on ? 0xffbf2e : 0x4d3a14);
+        cb.botMat.color.setHex(on ? 0x4d3a14 : 0xffbf2e);
       }
     }
 

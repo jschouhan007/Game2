@@ -314,13 +314,13 @@ export class VenueBuilder {
   }
 
   _buildStreet() {
-    // Rich warm sandstone-olive ground apron extending smoothly toward the horizon beneath the expanded town
+    // Expansive continuous open-world landmass covering Marigold, Nusantara (North), Little Tokyo (West) & Space Station (East)
     const farGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(460, 460),
-      this.pbr.footpathFlagstone([58, 58], '#8c7660')
+      new THREE.PlaneGeometry(680, 660),
+      this.pbr.footpathFlagstone([76, 74], '#83916e')
     );
     farGround.rotation.x = -Math.PI / 2;
-    farGround.position.set(0, -0.22, 18);
+    farGround.position.set(-55, -0.24, -85);
     farGround.receiveShadow = true;
     this.root.add(farGround);
 
@@ -1422,6 +1422,10 @@ export class VenueBuilder {
     ) {
       return 5.2;
     }
+    if (this.interCityTransit) {
+      const overpassY = this.interCityTransit.getSurfaceHeight(x, z);
+      if (overpassY > 0.02) return overpassY;
+    }
     if (this.sectors) {
       const bridgeY = this.sectors.getBridgeHeightAt(x, z);
       if (bridgeY > 0) return bridgeY;
@@ -1429,12 +1433,33 @@ export class VenueBuilder {
     return 0.0;
   }
 
-  /** Determine current active room zone from world position across all expanded town sectors. */
+  /** Determine current active room zone from world position across all three connected cities. */
   getZoneAt(x, y, z) {
     if (y >= 8.2) return 'rooftop';
-    if (y >= 3.5) return 'prep_room';
-    // Marigold Grand Prix outer perimeter circuit (outside city core)
-    if (this.grandPrix && (z >= 82 || z <= -40 || x <= -80 || x >= 82) && this.grandPrix.isOnTrackArea(x, z)) {
+    if (y >= 3.5 && x >= 10 && x <= 34 && z >= -28 && z <= 10) return 'prep_room';
+    // City 3: Little Tokyo (west of Grand Prix & Marigold)
+    if (x <= -135) {
+      if (z <= -64 && x >= -246 && x <= -178) return 'tokyo_shrine';
+      if (z >= 44 && x >= -256 && x <= -170) return 'tokyo_yatai';
+      if (z >= -52 && z <= 8 && x >= -252 && x <= -170) return 'tokyo_sento';
+      return 'little_tokyo';
+    }
+    // City 2: Nusantara Heritage City (gridded city north of Grand Prix)
+    if (z <= -94 && x >= -114 && x <= 116) {
+      if (x >= -28 && x <= 50 && z <= -154 && z >= -202) return 'nusantara_alun';
+      if (x >= 56 && z <= -154 && z >= -202) return 'nusantara_market';
+      if (x >= 56 && z > -154 && z <= -100) return 'nusantara_transit';
+      return 'nusantara';
+    }
+    // East Marigold Grand Railway Station
+    if (x >= 126) return 'station';
+    // Marigold Grand Prix outer perimeter circuit (outside city core, below bridge deck!)
+    if (
+      y < 2.2 &&
+      this.grandPrix &&
+      (z >= 82 || z <= -40 || x <= -80 || x >= 82) &&
+      this.grandPrix.isOnTrackArea(x, z)
+    ) {
       return 'grand_prix';
     }
     // Explorable new shop interiors inside West Artisan Quarter & East Canal District
