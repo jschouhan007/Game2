@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isClearForTree } from './worldClearance.js';
 
 /**
  * Expands Marigold Cobblestone Lane into 4 distinct, sunlit, explorable
@@ -1099,6 +1100,7 @@ export class TownSectorsBuilder {
   }
 
   _addBlossomTree(x, z, bloomHex = 0xf4a4bf, scale = 1.0) {
+    if (!isClearForTree(x, z, 0.3)) return;
     const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(scale);
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 2.8, 8), this.pbr.woodPlanks('#593b28', [1, 2]));
     trunk.position.y = 1.4; trunk.castShadow = true;

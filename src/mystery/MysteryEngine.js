@@ -11,6 +11,10 @@ import { RANGE_MILESTONES, getRangeProgress } from './rangeCard.js';
 import { AsiaAssetsManager } from './AsiaAssetsManager.js';
 import { LittleTokyoBuilder } from './LittleTokyoBuilder.js';
 import { InterCityTransitBuilder, TRAM_STOPS } from './InterCityTransitBuilder.js';
+import { CityTrafficBuilder } from './CityTrafficBuilder.js';
+import { GrandCityArchitect, POSTCARD_VIEWPOINTS } from './GrandCityArchitect.js';
+import { YggdrasilWorldTree, WISH_ALTAR_POS } from './YggdrasilWorldTree.js';
+import { HanumanAudio } from './HanumanAudio.js';
 import { GP_CROSSING_GATES } from './GrandPrixBuilder.js';
 import {
   RailwaySpaceBuilder,
@@ -25,7 +29,17 @@ const SAVE_KEY = 'jeetu_birthday_case_save_v2';
 // Pre-allocated math helpers to keep the render loop GC-free
 const _camDesired = new THREE.Vector3();
 const _camLook = new THREE.Vector3();
+const _skyTarget = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
+const _daySky = new THREE.Color(0x8cc2eb);
+const _sunSky = new THREE.Color(0xe5986b);
+const _nitSky = new THREE.Color(0x162238);
+const _daySun = new THREE.Color(0xfff4de);
+const _sunsetSun = new THREE.Color(0xffb36b);
+const _nightSun = new THREE.Color(0x8ab0e6);
+const _dayHemi = new THREE.Color(0xb8dcfa);
+const _sunsetHemi = new THREE.Color(0xf2aa82);
+const _nightHemi = new THREE.Color(0x4f6d9e);
 
 function detectSoftwareWebGL() {
   try {
@@ -47,6 +61,7 @@ export class MysteryEngine {
     this.onSnapshot = onSnapshot;
     this.isSoftwareGl = detectSoftwareWebGL();
     this._disposed = false;
+    this._externalPaused = false;
     this._frameId = 0;
     this._lastTime = performance.now();
     this._elapsed = 0;
@@ -106,6 +121,8 @@ export class MysteryEngine {
     this.currentLapMs = 0;
     this.nextCheckpoint = 0;
     this.boostTimer = 0;
+    this.manualBoostHeld = false;
+    this.sprintHeld = false;
     this._lastBoostPadId = '';
     this._countdownTimer = 0;
     this._countdownStep = 0;
@@ -124,6 +141,11 @@ export class MysteryEngine {
     this.pianoStep = 0;
     this.photoMode = false;
     this.activeBenchView = null;
+    this.activePostcard = null;
+    this.timeOfDay = 'day'; // 'day' | 'sunset' | 'night'
+    this._todFactor = 0;
+    this._todTarget = 0;
+    this._trainHornCooldown = 0;
     this.carouselRide = false;
     this.carouselSpeed = 1.0;
 
@@ -139,6 +161,7 @@ export class MysteryEngine {
     this._weaponViewMesh = null;
     this._fpsArms = null;
     this.activeBook = null;
+    this.wishAltarOpen = false;
     this.bookIdx = 0;
     this.cupcakesCollected = 0;
     this.balloonsPopped = 0;
@@ -177,6 +200,11 @@ export class MysteryEngine {
     this.camYaw = 0.0;
     this.camPitch = 0.24;
     this.camDist = 4.6;
+    this.vehLookYaw = 0.0;
+    this.vehLookPitch = 0.0;
+    this.seatLookYaw = 0.0;
+    this.seatLookPitch = 0.0;
+    this._lastDragAt = 0;
     this._dragging = false;
     this._lastPtrX = 0;
     this._lastPtrY = 0;
@@ -246,7 +274,7 @@ export class MysteryEngine {
     this.scene.background = new THREE.Color(0x8cc2eb);
     this.scene.fog = null;
 
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.06, 360);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.06, 820);
     this.camera.position.set(10, 4.2, 42);
     this.scene.add(this.camera);
 
@@ -292,19 +320,38 @@ export class MysteryEngine {
     });
     this.asiaAssets.setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy?.() || 4);
 
-    // Victorian Brass-and-Glass Grand Railway Station, Space Express & Emerald Planet
-    this.railwaySpace = new RailwaySpaceBuilder(this.venue, this.scene);
+    // Victorian Brass-and-Glass Grand Railway Station, Curved Milky Way Space Express, Vishwaroopam Vishnu & Emerald Sanctuary Planet
+    this.railwaySpace = new RailwaySpaceBuilder(this.venue, this.scene, this.isSoftwareGl);
+    this._cosmicAudio = null;
+    this._vishnuShankhFired = false;
+    this._vishnuFluteFired = false;
+    this._vishnuChimeFired = false;
 
     // City 3: Little Tokyo (all 57 Polyfork GLB models on native 4m grid + drifting sakura)
     this.littleTokyo = new LittleTokyoBuilder(this.venue, this.scene);
     this.littleTokyo.setMaxAnisotropy(this.renderer.capabilities.getMaxAnisotropy?.() || 4);
 
-    // Inter-City Overpass Bridges, Connector Highway & Boardable Commuter Tram Loop
+    // Inter-City Overpass Bridges, Connector Highway & 3-Car Express Train Loop
     this.interCityTransit = new InterCityTransitBuilder(this.venue, this.scene);
     this.venue.interCityTransit = this.interCityTransit;
     this._tramLoopPoints = this.interCityTransit.getMapTramLoopPoints();
 
-    // City 2: Redesigned Gridded Nusantara Heritage City (all asia-3d-assets models auto-streamed on boot)
+    // Grand Cityscape Landmarks, Dense Street Blocks, Billboards, Fountains, Cafes & Wildlife
+    this.grandCities = new GrandCityArchitect(this.venue, this.scene);
+
+    // Colossal Central Yggdrasil Sakura World Tree (visible from all 3 cities + global drifting petals + Wish Altar)
+    this.worldTree = new YggdrasilWorldTree(this.scene, this.isSoftwareGl);
+
+    // Smart Signal-Controlled Road Traffic, LED Countdown Crosswalks, Rail Boom Gates & Pedestrians
+    this.cityTraffic = new CityTrafficBuilder(this.venue, this.scene, {
+      onCrosswalkWalkChirp: (ix, iz) => {
+        if (Math.hypot(this.player.x - ix, this.player.z - iz) < 28) {
+          this.audio.playCrosswalkChirp?.();
+        }
+      },
+    });
+
+    // City 2: Redesigned Gridded Jaiuu's World Heritage City (all asia-3d-assets models auto-streamed on boot)
     this.asiaAssets.startVillageIntegration();
 
     // Characters scaled to realistic human heights (Jeetu ~1.67 m, Jaiuu ~1.72 m)
@@ -370,6 +417,10 @@ export class MysteryEngine {
       this.renderer.setSize(w, h, false);
     };
     this._onKeyDown = (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+        if (e.code === 'Escape' && this.wishAltarOpen) this.closeWishAltar();
+        return;
+      }
       if (e.code === 'KeyW' || e.code === 'ArrowUp') this.keys.w = true;
       if (e.code === 'KeyS' || e.code === 'ArrowDown') this.keys.s = true;
       if (e.code === 'KeyA' || e.code === 'ArrowLeft') this.keys.a = true;
@@ -413,6 +464,10 @@ export class MysteryEngine {
         else if (this.state === M_STATES.NOTEBOOK) this.setState(M_STATES.PLAYING);
       }
       if (e.code === 'Escape') {
+        if (this.wishAltarOpen) {
+          this.closeWishAltar();
+          return;
+        }
         if (this.activeBook) {
           this.closeBook();
           return;
@@ -425,9 +480,12 @@ export class MysteryEngine {
           this.exitVehicle();
           return;
         }
-        if (this.activeBenchView || this.carouselRide) {
+        if (this.activeBenchView || this.carouselRide || this.activePostcard) {
           this.activeBenchView = null;
           this.carouselRide = false;
+          this.activePostcard = null;
+          this.seatLookYaw = 0;
+          this.seatLookPitch = 0;
           this._emit(true);
           return;
         }
@@ -478,14 +536,25 @@ export class MysteryEngine {
       this._dragDist += Math.hypot(dx, dy);
       this._lastPtrX = e.clientX;
       this._lastPtrY = e.clientY;
+      this._lastDragAt = performance.now();
       const inFps = Boolean(this.equippedWeaponId && !this.activeVehicle && !this.photoMode && !this.activeBenchView && !this.carouselRide);
       const aimSlow = inFps && this.aiming ? (this.equippedWeaponId === 'bolt_rifle' ? 0.42 : 0.65) : 1.0;
-      const s = 0.0052 * this.settings.mouseSens * aimSlow;
+      const s = 0.0054 * this.settings.mouseSens * aimSlow;
+      if (this.activeVehicle && !this.photoMode && !this.activePostcard) {
+        this.vehLookYaw -= dx * s;
+        this.vehLookPitch = THREE.MathUtils.clamp(this.vehLookPitch + dy * s, -1.48, 1.48);
+        return;
+      }
+      if ((this.activeBenchView || this.carouselRide) && !this.photoMode && !this.activePostcard) {
+        this.seatLookYaw -= dx * s;
+        this.seatLookPitch = THREE.MathUtils.clamp(this.seatLookPitch + dy * s, -1.48, 1.48);
+        return;
+      }
       this.camYaw -= dx * s;
       this.camPitch = THREE.MathUtils.clamp(
         this.camPitch + dy * s,
-        inFps ? -0.72 : -0.18,
-        inFps ? 0.72 : 0.92
+        -1.50,
+        1.50
       );
     };
     this._onPtrUp = (e) => {
@@ -744,6 +813,7 @@ export class MysteryEngine {
   toggleMute() {
     this.muted = !this.muted;
     this.audio.setMuted(this.muted);
+    this._cosmicAudio?.setMuted(this.muted);
     this._emit(true);
   }
 
@@ -801,24 +871,66 @@ export class MysteryEngine {
     this._emit(true);
   }
 
+  _setWorldLayerVisibility(layer) {
+    const isVillage = layer === 'village';
+    const isPlanet = layer === 'planet';
+    const isSpace = layer === 'space';
+    this.venue.root.visible = isVillage;
+    this.jaiuuRig.root.visible = isVillage;
+    this.cowRig.root.visible = isVillage;
+    this.npcs.forEach((n) => {
+      if (n?.rig?.root) n.rig.root.visible = isVillage;
+    });
+    this.friends.forEach((f) => {
+      if (f?.rig?.root) f.rig.root.visible = isVillage;
+    });
+    this.worldTree?.setVisible(isVillage);
+    // Keep camera far plane roomy enough for Milky Way sky dome, Sun, Saturn & colossal Vishnu
+    const wantFar = isSpace ? 1750 : isPlanet ? 620 : 820;
+    if (this.camera && this.camera.far !== wantFar) {
+      this.camera.far = wantFar;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  _startCosmicAudio() {
+    try {
+      if (!this._cosmicAudio) {
+        this._cosmicAudio = new HanumanAudio();
+      }
+      this._cosmicAudio.setMuted(Boolean(this.muted));
+      this._cosmicAudio.unlock();
+      this._vishnuShankhFired = false;
+      this._vishnuFluteFired = false;
+      this._vishnuChimeFired = false;
+    } catch {}
+  }
+
+  _stopCosmicAudio() {
+    try {
+      this._cosmicAudio?.fadeOut?.(0.75);
+    } catch {}
+    this._vishnuShankhFired = false;
+    this._vishnuFluteFired = false;
+    this._vishnuChimeFired = false;
+  }
+
   _restoreEarthVillage() {
     this.worldMode = 'village';
     this.reunionCardOpen = false;
-    this.venue.root.visible = true;
+    this._stopCosmicAudio();
+    this._setWorldLayerVisibility('village');
     this.railwaySpace.parkTrainAtStation();
     this.jeetuRig.root.visible = true;
-    this.jaiuuRig.root.visible = true;
-    this.cowRig.root.visible = true;
     this.scene.background = new THREE.Color(0x8cc2eb);
-    this.sun.intensity = 2.6;
+    this.sun.intensity = 1.88;
   }
 
   _enterPlanetRoam() {
     this.worldMode = 'planet_roam';
     this.rideProgress = 1;
-    this.venue.root.visible = false;
-    this.jaiuuRig.root.visible = false;
-    this.cowRig.root.visible = false;
+    this._stopCosmicAudio();
+    this._setWorldLayerVisibility('planet');
     this.jeetuRig.root.visible = true;
     this.railwaySpace.parkTrainOnPlanet();
     this.player.x = PLANET_RETURN_POS.x;
@@ -828,10 +940,10 @@ export class MysteryEngine {
     this.camYaw = 0;
     this.camPitch = 0.22;
     this.zoneId = 'planet';
-    this.scene.background = new THREE.Color(0xb9e7e4);
-    this.sun.intensity = 2.55;
+    this.scene.background = new THREE.Color(0x86d9d6);
+    this.sun.intensity = 2.25;
     this.state = M_STATES.PLAYING;
-    this._showToast('Welcome to the Verdant Planet! Follow the stepping stones to meet Jaiuu.');
+    this._showToast('Welcome to the Emerald Sanctuary Planet! Walk past the crystal arches to meet Jaiuu.');
     this._emit(true);
   }
 
@@ -846,15 +958,16 @@ export class MysteryEngine {
     this._rideTimer = 0;
     this.rideCam = 'chase';
     this.reunionCardOpen = false;
+    this._setWorldLayerVisibility('village');
     this.jeetuRig.root.visible = false;
-    this.venue.root.visible = true;
     this.railwaySpace.parkTrainAtStation();
-    this._showToast('All aboard! Marigold Space Express departing for the Verdant Planet…');
+    this._showToast('All aboard! Marigold Space Express departing for the Milky Way & Emerald Planet…');
     this._emit(true);
   }
 
   skipTrainRide() {
     if (this.worldMode === 'village' || this.worldMode === 'planet_roam') return;
+    this._stopCosmicAudio();
     this.audio.playReunionChime();
     this._enterPlanetRoam();
   }
@@ -908,6 +1021,34 @@ export class MysteryEngine {
     const idx = order.indexOf(this.tramRide.camMode);
     this.tramRide.camMode = order[(idx + 1) % order.length];
     this.audio.playClick();
+    this._emit(true);
+  }
+
+  setTimeOfDay(mode) {
+    if (!['day', 'sunset', 'night'].includes(mode)) return;
+    this.timeOfDay = mode;
+    this._todTarget = mode === 'night' ? 1.0 : mode === 'sunset' ? 0.55 : 0.0;
+    this.grandCities?.setTimeOfDayFactor(this._todTarget);
+    this.cityTraffic?.setTimeOfDayFactor(this._todTarget);
+    this.worldTree?.setTimeOfDayFactor(this._todTarget);
+    this.audio.playClick();
+    this._emit(true);
+  }
+
+  setPostcardView(id) {
+    if (!id) {
+      this.activePostcard = null;
+      this.audio.playClick();
+      this._emit(true);
+      return;
+    }
+    const vp = POSTCARD_VIEWPOINTS.find((p) => p.id === id);
+    if (!vp) return;
+    this.activeBenchView = null;
+    this.carouselRide = false;
+    this.activePostcard = vp;
+    this.audio.playClick();
+    this._showToast(`Postcard View · ${vp.label} — ${vp.subtitle}`);
     this._emit(true);
   }
 
@@ -1529,6 +1670,45 @@ export class MysteryEngine {
           };
         }
       }
+      // 6a. Grand City Interactive Street Cafe Seating & Wishing Fountains
+      if (this.grandCities) {
+        for (const s of this.grandCities.interactiveSeats || []) {
+          const ds = Math.hypot(x - s.x, z - s.z);
+          if (ds < 2.8 && ds < bestD) {
+            bestD = ds;
+            best = {
+              kind: 'bench',
+              id: s.id,
+              label: this.activeBenchView?.id === s.id ? 'Stand Up' : `Sit · ${s.label}`,
+              data: s,
+            };
+          }
+        }
+        for (const fn of this.grandCities.interactiveFountains || []) {
+          const df = Math.hypot(x - fn.x, z - fn.z);
+          if (df < fn.radius + 2.2 && df < bestD) {
+            bestD = df;
+            best = {
+              kind: 'wishing_fountain',
+              id: fn.id,
+              label: `Toss Coin · ${fn.name}`,
+              data: fn,
+            };
+          }
+        }
+      }
+      // 6a-2. Yggdrasil Sakura World Tree Wish Ribbon Altar
+      if (this.worldTree) {
+        const dAltar = Math.hypot(x - WISH_ALTAR_POS.x, z - WISH_ALTAR_POS.z);
+        if (dAltar < 4.6 && dAltar < bestD) {
+          bestD = dAltar;
+          best = {
+            kind: 'wish_altar',
+            id: 'yggdrasil_wish_altar',
+            label: 'Hang Wish Ribbon · World Tree Altar',
+          };
+        }
+      }
       // 6b. Armory Weapons & Ammo Refill Crates
       for (const w of Object.values(ARMORY_WEAPONS)) {
         const d = Math.hypot(x - w.pedestal.x, z - w.pedestal.z);
@@ -1613,6 +1793,14 @@ export class MysteryEngine {
     this.driveInput = { ...this.driveInput, ...partial };
   }
 
+  setBoostHeld(held) {
+    this.manualBoostHeld = Boolean(held);
+  }
+
+  setSprintHeld(held) {
+    this.sprintHeld = Boolean(held);
+  }
+
   enterVehicle(vehicle) {
     if (!vehicle) return;
     this.audio.unlock();
@@ -1624,6 +1812,8 @@ export class MysteryEngine {
     this.jeetuRig.root.scale.setScalar(seatedScale);
     this.vehicleCamMode = 'chase';
     this._camFollowOffsetYaw = 0;
+    this.vehLookYaw = 0;
+    this.vehLookPitch = 0;
     this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     this.audio.startEngine(vehicle.spec.kind);
     this._showToast(
@@ -1638,6 +1828,8 @@ export class MysteryEngine {
     v.speed = 0;
     v.steer = 0;
     this.activeVehicle = null;
+    this.vehLookYaw = 0;
+    this.vehLookPitch = 0;
     this.jeetuRig.root.scale.setScalar(0.61);
     this.driveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     this.audio.stopEngine();
@@ -1909,16 +2101,34 @@ export class MysteryEngine {
     }
     if (target.kind === 'carousel') {
       this.carouselRide = !this.carouselRide;
+      this.seatLookYaw = 0;
+      this.seatLookPitch = 0;
       this.audio.playClick();
-      this._showToast(this.carouselRide ? 'Carousel view active — press E or Esc to hop off.' : 'Stepped back onto Festival Square.');
+      this._showToast(this.carouselRide ? 'Carousel view active — drag to look 360° · press E or Esc to hop off.' : 'Stepped back onto Festival Square.');
       this._emit(true);
       return;
     }
     if (target.kind === 'bench') {
       const b = target.data;
       this.activeBenchView = this.activeBenchView?.id === b.id ? null : b;
+      this.seatLookYaw = 0;
+      this.seatLookPitch = 0;
       this.audio.playClick();
-      this._showToast(this.activeBenchView ? `Relaxing — ${b.label}. Move or press E to stand.` : 'Stood up.');
+      this._showToast(this.activeBenchView ? `Relaxing — ${b.label}. Drag to look 360° · move or E to stand.` : 'Stood up.');
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'wishing_fountain') {
+      const fn = target.data;
+      this.grandCities?.triggerFountainWish(fn);
+      this.audio.playFountainWish?.();
+      this._showToast(`You tossed a wish coin into ${fn.name}!`);
+      this._emit(true);
+      return;
+    }
+    if (target.kind === 'wish_altar') {
+      this.wishAltarOpen = true;
+      this.audio.playClick();
       this._emit(true);
       return;
     }
@@ -2316,9 +2526,10 @@ export class MysteryEngine {
 
     v.steer = THREE.MathUtils.damp(v.steer, steerTarget, 10, dt);
 
-    // Speed boost surge multiplier from circuit boost pads
+    // Unlimited Vehicle Speed Booster (Shift key or Boost button — zero cooldown!) + track pad turbo
     if (this.boostTimer > 0) this.boostTimer = Math.max(0, this.boostTimer - dt);
-    const boostMult = this.boostTimer > 0 ? 1.45 : 1.0;
+    const boostActive = Boolean(this.manualBoostHeld || this.keys.shift || this.boostTimer > 0);
+    const boostMult = boostActive ? 1.55 : 1.0;
 
     // Longitudinal acceleration, braking, reverse & realistic low coasting drag
     const targetTop = sp.maxSpeed * boostMult;
@@ -2333,8 +2544,9 @@ export class MysteryEngine {
     } else if (brake > 0.05 && throttle < 0.05) {
       if (v.speed > 0.4) v.speed -= sp.brakeDecel * brake * dt;
       else v.speed -= sp.accel * 0.52 * brake * dt;
-    } else if (this.boostTimer > 0) {
-      v.speed = THREE.MathUtils.damp(v.speed, targetTop * 0.92, 4, dt);
+    } else if (boostActive) {
+      // Holding Boost / Shift accelerates directly even without touching gas!
+      v.speed = Math.min(targetTop, v.speed + sp.accel * 1.35 * dt);
     } else {
       // Natural free-rolling coast instead of heavy mud drag
       v.speed *= Math.exp(-0.55 * dt);
@@ -2368,10 +2580,11 @@ export class MysteryEngine {
     const prevSlope = v.slopePitch ?? 0;
     v.slopePitch = slopePitch;
 
-    // Subtle suspension bounce reacting to bridge ramp curvature & road speed
-    const slopeDelta = slopePitch - prevSlope;
-    v.suspVel = ((v.suspVel || 0) + slopeDelta * Math.abs(v.speed) * 0.48 - (v.suspY || 0) * 32) * Math.exp(-8.5 * dt);
-    v.suspY = THREE.MathUtils.clamp((v.suspY || 0) + v.suspVel * dt, -0.09, 0.09);
+    // Subtle purely-vertical suspension bounce (never alters horizontal speed on bridges!)
+    const slopeDelta = THREE.MathUtils.clamp(slopePitch - prevSlope, -0.06, 0.06);
+    const clampedSpd = Math.min(Math.abs(v.speed), sp.maxSpeed);
+    v.suspVel = ((v.suspVel || 0) + slopeDelta * clampedSpd * 0.28 - (v.suspY || 0) * 32) * Math.exp(-9.5 * dt);
+    v.suspY = THREE.MathUtils.clamp((v.suspY || 0) + v.suspVel * dt, -0.075, 0.075);
 
     v.group.position.set(v.x, roadY + v.suspY, v.z);
     v.group.rotation.y = v.yaw;
@@ -2443,20 +2656,22 @@ export class MysteryEngine {
         this._cheerCooldown = 12.0;
       }
 
-      // Boost pads
+      // Boost pads — STRICTLY ignore when driving elevated on an overpass bridge (fixes bridge speeding bug!)
       let onPad = '';
-      for (const bp of gp.boostPads) {
-        const dx = v.x - bp.x;
-        const dz = v.z - bp.z;
-        if (dx * dx + dz * dz < 14.0) {
-          onPad = bp.id;
-          if (this._lastBoostPadId !== bp.id) {
-            this.boostTimer = 1.85;
-            v.speed = Math.max(v.speed, sp.maxSpeed * 1.25);
-            this.audio.playBoost();
-            this._showToast('TURBO BOOST!');
+      if (roadY < 0.65) {
+        for (const bp of gp.boostPads) {
+          const dx = v.x - bp.x;
+          const dz = v.z - bp.z;
+          if (dx * dx + dz * dz < 14.0) {
+            onPad = bp.id;
+            if (this._lastBoostPadId !== bp.id) {
+              this.boostTimer = 1.85;
+              v.speed = Math.max(v.speed, sp.maxSpeed * 1.25);
+              this.audio.playBoost();
+              this._showToast('TURBO BOOST!');
+            }
+            break;
           }
-          break;
         }
       }
       this._lastBoostPadId = onPad;
@@ -2569,7 +2784,7 @@ export class MysteryEngine {
     }
 
     // Audio engine pitch & filter response
-    this.audio.updateEngine(Math.abs(v.speed) / sp.maxSpeed, throttle > 0.1 || this.boostTimer > 0);
+    this.audio.updateEngine(Math.abs(v.speed) / sp.maxSpeed, throttle > 0.1 || boostActive);
 
     // Zone updates while cruising town
     const nextZone = this.venue.getZoneAt(this.player.x, 0.2, this.player.z);
@@ -2617,17 +2832,43 @@ export class MysteryEngine {
     if (this.keys.s) iz += 1;
 
     const len = Math.hypot(ix, iz);
-    if (len > 0.05 && (this.activeBenchView || this.carouselRide)) {
+    if (len > 0.05 && (this.activeBenchView || this.carouselRide || this.activePostcard)) {
       this.activeBenchView = null;
       this.carouselRide = false;
+      this.activePostcard = null;
+      this.seatLookYaw = 0;
+      this.seatLookPitch = 0;
       this._emit(true);
     }
-    const maxSpeed = this.keys.shift ? 5.2 : 3.2;
+    // 2× faster normal walking speed (6.4 m/s) + crisp Sprint (11.0 m/s on Shift or HUD Sprint button!)
+    const sprinting = Boolean(this.keys.shift || this.sprintHeld);
+    const maxSpeed = sprinting ? 11.0 : 6.4;
     if (len > 0.01) {
       ix /= Math.max(1, len);
       iz /= Math.max(1, len);
-      const sinY = Math.sin(this.camYaw);
-      const cosY = Math.cos(this.camYaw);
+      const movingForward = iz < -0.15;
+      const inFps = Boolean(this.equippedWeaponId && !this.activeVehicle && !this.photoMode);
+      const recentlyDragged = performance.now() - this._lastDragAt < 850;
+      let moveYaw = this.camYaw;
+      if (movingForward && !inFps && !this._dragging && !recentlyDragged) {
+        const behindYaw = this.player.yaw + Math.PI;
+        let yawDiff = behindYaw - this.camYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        // When moving forward with a misoriented camera, walk along Jeetu's facing while smoothly swinging camera behind him
+        if (Math.abs(ix) < 0.25 && Math.abs(yawDiff) > 0.12) {
+          moveYaw = behindYaw;
+        }
+        if (Math.abs(yawDiff) > 0.012) {
+          this.camYaw += yawDiff * Math.min(1, dt * 4.8);
+        }
+        // Gently ease extreme sky/overhead tilts back toward a comfortable traveling horizon showing Jeetu and what he sees
+        if (this.camPitch < 0.04 || this.camPitch > 0.56) {
+          this.camPitch = THREE.MathUtils.damp(this.camPitch, 0.22, 3.2, dt);
+        }
+      }
+      const sinY = Math.sin(moveYaw);
+      const cosY = Math.cos(moveYaw);
       const wx = ix * cosY + iz * sinY;
       const wz = -ix * sinY + iz * cosY;
 
@@ -2642,10 +2883,15 @@ export class MysteryEngine {
       }
       this.player.x = safe.x;
       this.player.z = finalZ;
+      const treeWalkY = this.worldMode === 'village'
+        ? this.worldTree?.getWalkableHeight(this.player.x, this.player.z, this.player.y)
+        : null;
       this.player.y = THREE.MathUtils.damp(
         this.player.y,
         this.worldMode === 'planet_roam'
           ? (Math.hypot(this.player.x, this.player.z + 27.5) < 6.5 ? 0.36 : 0)
+          : treeWalkY !== null && treeWalkY !== undefined
+          ? treeWalkY
           : this.player.x > 132.2 && this.player.x < 141.5 && Math.abs(this.player.z) < 28
           ? 0.95
           : this.venue.getGroundHeightAt(this.player.x, this.player.z, this.player.y),
@@ -2668,8 +2914,8 @@ export class MysteryEngine {
         if (Math.hypot(this.player.x - -12.0, this.player.z - -16.0) < 3.4) this.venue.setDoorOpen('door_garden', true, -1.45);
       }
 
-      this._stepTimer += dt * (this.keys.shift ? 1.35 : 1.0);
-      if (this._stepTimer > 0.38) {
+      this._stepTimer += dt * (sprinting ? 1.75 : 1.25);
+      if (this._stepTimer > 0.36) {
         this._stepTimer = 0;
         this.audio.playFootstep(this.worldMode === 'planet_roam' ? 'grass' : (ZONES[this.zoneId]?.surface || 'stone'));
       }
@@ -2731,7 +2977,28 @@ export class MysteryEngine {
     if (this.worldMode === 'rail_depart' || this.worldMode === 'space_ascent' || this.worldMode === 'space_cruise' || this.worldMode === 'planet_landing') {
       const tr = this.railwaySpace.expressGroup;
       const wp = tr.position;
-      if (this.rideCam === 'dome') {
+      if (this.worldMode === 'space_cruise' && this.railwaySpace.spaceCurve) {
+        const tan = this.railwaySpace.spaceCurve.getTangent(Math.min(0.999, Math.max(0.001, this.rideProgress)));
+        const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+        if (this.rideCam === 'dome') {
+          _camDesired.copy(wp).addScaledVector(tan, -2.5);
+          _camDesired.y += 3.6;
+          _camLook.copy(wp).addScaledVector(tan, 36);
+          _camLook.y += 2.2;
+        } else if (this.rideCam === 'front') {
+          _camDesired.copy(wp).addScaledVector(tan, 22).addScaledVector(right, 6);
+          _camDesired.y += 3.2;
+          _camLook.copy(wp).addScaledVector(tan, 0);
+          _camLook.y += 1.6;
+        } else {
+          // Graceful sweeping chase camera framing train, curved Milky Way planets & colossal Lord Vishnu ahead!
+          const sideSway = Math.sin(t * 0.45) * 4.0 + (this.rideProgress > 0.34 && this.rideProgress < 0.88 ? 2.5 : 0);
+          _camDesired.copy(wp).addScaledVector(tan, -24).addScaledVector(right, sideSway);
+          _camDesired.y += 6.2 + Math.sin(t * 0.5) * 1.1;
+          _camLook.copy(wp).addScaledVector(tan, 26);
+          _camLook.y += 2.4;
+        }
+      } else if (this.rideCam === 'dome') {
         _camDesired.set(wp.x + 0.0, wp.y + 3.05, wp.z + 10.6);
         _camLook.set(wp.x, wp.y + 2.8, wp.z - 28);
       } else if (this.rideCam === 'front') {
@@ -2792,14 +3059,49 @@ export class MysteryEngine {
     } else if (this.carouselRide) {
       const a = t * 0.42 * this.carouselSpeed;
       _camDesired.set(-4.0 + Math.cos(a) * 11.2, 3.2, 66.5 + Math.sin(a) * 11.2);
-      _camLook.set(-4.0, 2.35, 66.5);
+      const bx = -4.0 - _camDesired.x;
+      const by = 2.35 - _camDesired.y;
+      const bz = 66.5 - _camDesired.z;
+      const baseYaw = Math.atan2(bx, bz);
+      const basePitch = Math.atan2(by, Math.max(0.001, Math.hypot(bx, bz)));
+      const yaw = baseYaw + this.seatLookYaw;
+      const pitch = THREE.MathUtils.clamp(basePitch - this.seatLookPitch, -1.48, 1.48);
+      const cosP = Math.cos(pitch);
+      _camLook.set(
+        _camDesired.x + Math.sin(yaw) * cosP * 18,
+        _camDesired.y + Math.sin(pitch) * 18,
+        _camDesired.z + Math.cos(yaw) * cosP * 18
+      );
+    } else if (this.activePostcard) {
+      const vp = this.activePostcard;
+      _camDesired.set(vp.pos.x, vp.pos.y, vp.pos.z);
+      _camLook.set(vp.look.x, vp.look.y, vp.look.z);
     } else if (this.activeBenchView) {
       const b = this.activeBenchView;
       _camDesired.set(b.x + b.camOff.x, b.camOff.y, b.z + b.camOff.z);
-      _camLook.set(b.look.x, b.look.y, b.look.z);
+      const bx = b.look.x - _camDesired.x;
+      const by = b.look.y - _camDesired.y;
+      const bz = b.look.z - _camDesired.z;
+      const baseYaw = Math.atan2(bx, bz);
+      const basePitch = Math.atan2(by, Math.max(0.001, Math.hypot(bx, bz)));
+      const yaw = baseYaw + this.seatLookYaw;
+      const pitch = THREE.MathUtils.clamp(basePitch - this.seatLookPitch, -1.48, 1.48);
+      const cosP = Math.cos(pitch);
+      _camLook.set(
+        _camDesired.x + Math.sin(yaw) * cosP * 18,
+        _camDesired.y + Math.sin(pitch) * 18,
+        _camDesired.z + Math.cos(yaw) * cosP * 18
+      );
     } else if (this.activeVehicle) {
       const v = this.activeVehicle;
       const isCar = v.spec.kind === 'supercar';
+      const recentlyDragged = performance.now() - this._lastDragAt < 800;
+      if (!this._dragging && !recentlyDragged && Math.abs(v.speed) > 0.45) {
+        while (this.vehLookYaw > Math.PI) this.vehLookYaw -= Math.PI * 2;
+        while (this.vehLookYaw < -Math.PI) this.vehLookYaw += Math.PI * 2;
+        this.vehLookYaw = THREE.MathUtils.damp(this.vehLookYaw, 0, 2.8, dt);
+        this.vehLookPitch = THREE.MathUtils.damp(this.vehLookPitch, 0, 2.8, dt);
+      }
       const sinY = Math.sin(v.yaw);
       const cosY = Math.cos(v.yaw);
       const roadY = this.venue.getGroundHeightAt(v.x, v.z, 0);
@@ -2815,25 +3117,72 @@ export class MysteryEngine {
           eyeY,
           v.z - s.x * sinY + (s.z - 0.14) * cosY
         );
-        // Look ahead along actual bridge slope/crest so you see the road over the top!
-        const lookY = THREE.MathUtils.lerp(roadY, aheadY, 0.72) + (isCar ? 0.94 : 1.32) - Math.sin(slopePitch) * 1.4;
-        _camLook.set(v.x + sinY * 14, lookY, v.z + cosY * 14);
+        const lookYBase = THREE.MathUtils.lerp(roadY, aheadY, 0.72) + (isCar ? 0.94 : 1.32) - Math.sin(slopePitch) * 1.4;
+        const basePitch = Math.atan2(lookYBase - eyeY, 14);
+        const lookYaw = v.yaw + this.vehLookYaw;
+        const lookPitch = THREE.MathUtils.clamp(basePitch - this.vehLookPitch, -1.48, 1.48);
+        const cosP = Math.cos(lookPitch);
+        _camLook.set(
+          _camDesired.x + Math.sin(lookYaw) * cosP * 14,
+          _camDesired.y + Math.sin(lookPitch) * 14,
+          _camDesired.z + Math.cos(lookYaw) * cosP * 14
+        );
       } else {
         const chaseDist = isCar ? 5.9 : 4.0;
-        const crestLift = Math.abs(slopePitch) * 3.8; // Gently lift over ramp crests for clean forward sightline!
-        const chaseH = roadY + (isCar ? 2.25 : 2.0) + crestLift;
-        _camDesired.set(
-          v.x - sinY * chaseDist,
-          chaseH,
-          v.z - cosY * chaseDist
-        );
-        // CRITICAL: Never let the chase camera dip below the overpass deck behind the car!
-        const camGroundY = this.venue.getGroundHeightAt(_camDesired.x, _camDesired.z, roadY);
-        _camDesired.y = Math.max(_camDesired.y, camGroundY + 1.05, roadY + (isCar ? 1.75 : 1.6));
-        const lookY = THREE.MathUtils.lerp(roadY, aheadY, 0.35) + (isCar ? 0.92 : 1.12);
-        _camLook.set(v.x + sinY * 3.6, lookY, v.z + cosY * 3.6);
+        const crestLift = Math.abs(slopePitch) * 3.8;
+        const orbitYaw = v.yaw + this.vehLookYaw;
+        const oSin = Math.sin(orbitYaw);
+        const oCos = Math.cos(orbitYaw);
+        const targetY = THREE.MathUtils.lerp(roadY, aheadY, 0.35) + (isCar ? 0.92 : 1.12);
+        const basePitch = Math.atan2(roadY + (isCar ? 2.25 : 2.0) + crestLift - targetY, chaseDist);
+        const effPitch = THREE.MathUtils.clamp(basePitch + this.vehLookPitch, -1.48, 1.48);
+
+        if (effPitch >= -0.08) {
+          const cosP = Math.cos(effPitch);
+          _camDesired.set(
+            v.x - oSin * cosP * chaseDist,
+            targetY + Math.sin(effPitch) * chaseDist,
+            v.z - oCos * cosP * chaseDist
+          );
+          const camGroundY = Math.max(
+            this.venue.getGroundHeightAt(_camDesired.x, _camDesired.z, roadY),
+            this.worldTree?.getWalkableHeight(_camDesired.x, _camDesired.z, roadY) ?? -999
+          );
+          _camDesired.y = Math.max(_camDesired.y, camGroundY + 0.95, roadY + (isCar ? 1.45 : 1.35));
+          _camLook.set(
+            v.x + oSin * 3.6,
+            targetY,
+            v.z + oCos * 3.6
+          );
+        } else {
+          // Ground-hinge sky tilt around the vehicle so looking straight up never clips through the asphalt
+          const skyT = THREE.MathUtils.clamp((-effPitch - 0.08) / (1.48 - 0.08), 0, 1);
+          const horizD = THREE.MathUtils.lerp(chaseDist, Math.min(chaseDist, 4.2), skyT * 0.35);
+          _camDesired.set(
+            v.x - oSin * horizD,
+            roadY + (isCar ? 1.15 : 1.25),
+            v.z - oCos * horizD
+          );
+          const camGroundY = Math.max(
+            this.venue.getGroundHeightAt(_camDesired.x, _camDesired.z, roadY),
+            this.worldTree?.getWalkableHeight(_camDesired.x, _camDesired.z, roadY) ?? -999
+          );
+          _camDesired.y = Math.max(_camDesired.y, camGroundY + 0.72);
+          const upAng = THREE.MathUtils.clamp(-effPitch, 0, 1.44);
+          const cosU = Math.cos(upAng);
+          const sinU = Math.sin(upAng);
+          _skyTarget.set(
+            _camDesired.x + oSin * cosU * 16,
+            _camDesired.y + sinU * 16,
+            _camDesired.z + oCos * cosU * 16
+          );
+          _camLook.set(v.x + oSin * 3.6, targetY, v.z + oCos * 3.6);
+          _camLook.lerp(_skyTarget, THREE.MathUtils.smoothstep(skyT, 0.0, 0.65));
+        }
       }
-      const targetFov = 56 + (Math.abs(v.speed) / v.spec.maxSpeed) * 9.5;
+      const speedRatio = Math.min(1.55, Math.abs(v.speed) / v.spec.maxSpeed);
+      const boostKick = (this.manualBoostHeld || this.keys.shift || this.boostTimer > 0) ? 4.5 : 0;
+      const targetFov = 56 + speedRatio * 9.0 + boostKick;
       if (Math.abs(this.camera.fov - targetFov) > 0.08) {
         this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
         this.camera.updateProjectionMatrix();
@@ -2843,14 +3192,27 @@ export class MysteryEngine {
         this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 56, 6, dt);
         this.camera.updateProjectionMatrix();
       }
-      // Third-person camera with wall pull-in collision check AND bridge deck clearance!
+      // Full 360° spherical third-person camera with wall pull-in collision AND ground-hinge sky tilt!
       const dist = this.camDist;
+      const rawPitch = this.camPitch;
       _camLook.set(this.player.x, this.player.y + 1.12, this.player.z);
-      _camDesired.set(
-        _camLook.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
-        _camLook.y + Math.sin(this.camPitch) * dist + 0.32,
-        _camLook.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
-      );
+      if (rawPitch >= -0.22) {
+        const cosP = Math.cos(rawPitch);
+        _camDesired.set(
+          _camLook.x + Math.sin(this.camYaw) * cosP * dist,
+          _camLook.y + Math.sin(rawPitch) * dist + 0.32,
+          _camLook.z + Math.cos(this.camYaw) * cosP * dist
+        );
+      } else {
+        const skyT = THREE.MathUtils.clamp((-rawPitch - 0.22) / (1.50 - 0.22), 0, 1);
+        const horizDist = THREE.MathUtils.lerp(dist * Math.cos(-0.22), Math.min(dist, 3.05), skyT * 0.48);
+        const rawY = _camLook.y + Math.sin(-0.22) * dist + 0.32 - skyT * 0.55;
+        _camDesired.set(
+          _camLook.x + Math.sin(this.camYaw) * horizDist,
+          rawY,
+          _camLook.z + Math.cos(this.camYaw) * horizDist
+        );
+      }
       // Sample line toward camera against camera-blocking colliders
       _rayDir.subVectors(_camDesired, _camLook);
       const steps = 10;
@@ -2869,9 +3231,27 @@ export class MysteryEngine {
           break;
         }
       }
-      // Keep walking camera safely above any bridge ramp/deck underneath the camera!
-      const camSurfaceY = this.venue.getGroundHeightAt(_camDesired.x, _camDesired.z, this.player.y);
-      _camDesired.y = Math.max(_camDesired.y, camSurfaceY + 0.85);
+      // Keep walking camera safely above any road, bridge ramp, or Yggdrasil sky-bridge deck
+      const camSurfaceY = Math.max(
+        this.venue.getGroundHeightAt(_camDesired.x, _camDesired.z, this.player.y),
+        this.worldTree?.getWalkableHeight(_camDesired.x, _camDesired.z, this.player.y) ?? -999
+      );
+      _camDesired.y = Math.max(_camDesired.y, camSurfaceY + (rawPitch < -0.22 ? 0.58 : 0.65));
+
+      // Pivot the look target smoothly upward toward the sky zenith so Jeetu stays framed below while viewing the full canopy!
+      if (rawPitch < -0.22) {
+        const skyT = THREE.MathUtils.clamp((-rawPitch - 0.22) / (1.50 - 0.22), 0, 1);
+        const lookUpAng = THREE.MathUtils.clamp(-rawPitch - 0.08, 0.0, 1.44);
+        const cosL = Math.cos(lookUpAng);
+        const sinL = Math.sin(lookUpAng);
+        const lookDist = Math.max(dist + 4.5, 9.0);
+        _skyTarget.set(
+          _camDesired.x - Math.sin(this.camYaw) * cosL * lookDist,
+          _camDesired.y + sinL * lookDist,
+          _camDesired.z - Math.cos(this.camYaw) * cosL * lookDist
+        );
+        _camLook.lerp(_skyTarget, THREE.MathUtils.smoothstep(skyT, 0.0, 0.62));
+      }
     }
 
     const inFpsWeaponView = Boolean(
@@ -2903,7 +3283,7 @@ export class MysteryEngine {
         this.camera.updateProjectionMatrix();
       }
       const eyeY = this.player.y + 1.32;
-      const lookPitch = THREE.MathUtils.clamp(-this.camPitch, -0.72, 0.72);
+      const lookPitch = THREE.MathUtils.clamp(-this.camPitch, -1.50, 1.50);
       const cosP = Math.cos(lookPitch);
       const fx = -Math.sin(this.camYaw) * cosP;
       const fy = Math.sin(lookPitch);
@@ -3274,8 +3654,43 @@ export class MysteryEngine {
     this._emit(true);
   }
 
+  closeWishAltar() {
+    if (!this.wishAltarOpen) return;
+    this.wishAltarOpen = false;
+    this.audio.playClick();
+    this._emit(true);
+  }
+
+  addWorldTreeWish(text) {
+    const clean = String(text || '').trim().slice(0, 90);
+    if (!clean || !this.worldTree) return;
+    this.worldTree.addWish(clean);
+    this.audio.playFountainWish?.();
+    this._showToast('Your glowing wish ribbon now sways beneath the World Tree!');
+    this._emit(true);
+  }
+
+  setExternalPause(paused) {
+    const next = Boolean(paused);
+    if (this._externalPaused === next) return;
+    this._externalPaused = next;
+    if (next) {
+      if (this._frameId) {
+        if (this.isSoftwareGl) clearTimeout(this._frameId);
+        else cancelAnimationFrame(this._frameId);
+        this._frameId = 0;
+      }
+      this.audio.stopEngine?.();
+    } else if (!this._disposed) {
+      this._lastTime = performance.now();
+      this._frameId = this.isSoftwareGl
+        ? window.setTimeout(this._tick, 24)
+        : requestAnimationFrame(this._tick);
+    }
+  }
+
   _tick = () => {
-    if (this._disposed) return;
+    if (this._disposed || this._externalPaused) return;
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - this._lastTime) / 1000));
     this._lastTime = now;
@@ -3343,26 +3758,57 @@ export class MysteryEngine {
           this.worldMode = 'space_cruise';
           this._rideTimer = 0;
           this.rideProgress = 0;
-          this.venue.root.visible = false;
-          this.jaiuuRig.root.visible = false;
-          this.cowRig.root.visible = false;
+          this._setWorldLayerVisibility('space');
           this.railwaySpace.enterSpaceFlight();
-          this.railwaySpace.expressGroup.position.set(0, 0, 0);
-          this.railwaySpace.expressGroup.rotation.set(0, 0, 0);
-          this.scene.background = new THREE.Color(0x0a1428);
+          this._startCosmicAudio();
+          this._cosmicAudio?.playTempleBell?.(0.75);
+          if (this.railwaySpace.spaceCurve) {
+            const p0 = this.railwaySpace.spaceCurve.getPoint(0);
+            this.railwaySpace.expressGroup.position.copy(p0);
+          } else {
+            this.railwaySpace.expressGroup.position.set(0, 0, 0);
+          }
+          this.scene.background = new THREE.Color(0x0c132d);
           this._emit(true);
         }
       } else if (this.worldMode === 'space_cruise') {
-        this.rideProgress = Math.min(1, this._rideTimer / 7.5);
-        const bob = Math.sin(t * 1.6) * 0.55;
-        this.railwaySpace.expressGroup.position.set(0, bob, -this.rideProgress * 18);
-        this.railwaySpace.expressGroup.rotation.set(0, 0, Math.sin(t * 0.8) * 0.04);
+        this.rideProgress = Math.min(1, this._rideTimer / 22.0);
+        if (this.railwaySpace.spaceCurve) {
+          const p = this.railwaySpace.spaceCurve.getPoint(this.rideProgress);
+          const tan = this.railwaySpace.spaceCurve.getTangent(Math.min(0.999, this.rideProgress));
+          this.railwaySpace.expressGroup.position.copy(p);
+          const yaw = Math.atan2(-tan.x, -tan.z);
+          const pitch = Math.asin(THREE.MathUtils.clamp(tan.y, -0.8, 0.8));
+          const bank = Math.sin(this.rideProgress * Math.PI * 3.0) * 0.14;
+          this.railwaySpace.expressGroup.rotation.set(pitch, yaw, bank, 'YXZ');
+        } else {
+          const bob = Math.sin(t * 1.6) * 0.55;
+          this.railwaySpace.expressGroup.position.set(0, bob, -this.rideProgress * 18);
+          this.railwaySpace.expressGroup.rotation.set(0, 0, Math.sin(t * 0.8) * 0.04);
+        }
+        // Synchronized cosmic devotional audio (shankh + gentle flute chimes during Vishwaroopam apparition)
+        if (!this._vishnuShankhFired && this.rideProgress >= 0.30) {
+          this._vishnuShankhFired = true;
+          this._cosmicAudio?.playShankh?.(4.2);
+          this._showToast('In the heart of the Milky Way, the cosmic form of Lord Vishnu awakens…');
+        }
+        if (!this._vishnuFluteFired && this.rideProgress >= 0.48) {
+          this._vishnuFluteFired = true;
+          this._cosmicAudio?.playFlutePhrase?.(0);
+        }
+        if (!this._vishnuChimeFired && this.rideProgress >= 0.68) {
+          this._vishnuChimeFired = true;
+          this._cosmicAudio?.playGlowChime?.(1.15);
+          this._cosmicAudio?.playFlutePhrase?.(1);
+        }
         if (this.rideProgress >= 1) {
           this.worldMode = 'planet_landing';
           this._rideTimer = 0;
           this.rideProgress = 0;
+          this._stopCosmicAudio();
+          this._setWorldLayerVisibility('planet');
           this.railwaySpace.parkTrainOnPlanet();
-          this.scene.background = new THREE.Color(0xb9e7e4);
+          this.scene.background = new THREE.Color(0x86d9d6);
           this._emit(true);
         }
       } else if (this.worldMode === 'planet_landing') {
@@ -3382,10 +3828,46 @@ export class MysteryEngine {
       this._updateFinaleChoreography(dt, t);
     }
 
-    // Update streamed GLB cities, inter-city tram & Railway/Space/Planet assemblies
+    // Update streamed GLB cities, inter-city 3-car express train, grand landmarks, smart traffic & Railway/Space/Planet assemblies
     this.asiaAssets?.update(dt);
     this.littleTokyo?.update(dt);
     this.interCityTransit?.update(dt);
+    this.grandCities?.update(dt);
+    this.cityTraffic?.update(dt, this.interCityTransit?.tramPos || null);
+    this.worldTree?.update(dt, this.camera.position);
+
+    // Smooth Day / Sunset / Night atmosphere crossfade (sky, sun, hemi fill)
+    this._todFactor = THREE.MathUtils.damp(this._todFactor, this._todTarget, 2.0, dt);
+    if (this.worldMode === 'village') {
+      const f = this._todFactor;
+      if (f <= 0.55) {
+        const u = f / 0.55;
+        this.scene.background.lerpColors(_daySky, _sunSky, u);
+        this.sun.color.lerpColors(_daySun, _sunsetSun, u);
+        this.sun.intensity = THREE.MathUtils.lerp(1.88, 1.35, u);
+        this.hemi.intensity = THREE.MathUtils.lerp(1.24, 0.85, u);
+        this.hemi.color.lerpColors(_dayHemi, _sunsetHemi, u);
+      } else {
+        const u = (f - 0.55) / 0.45;
+        this.scene.background.lerpColors(_sunSky, _nitSky, u);
+        this.sun.color.lerpColors(_sunsetSun, _nightSun, u);
+        this.sun.intensity = THREE.MathUtils.lerp(1.35, 0.58, u);
+        this.hemi.intensity = THREE.MathUtils.lerp(0.85, 0.46, u);
+        this.hemi.color.lerpColors(_sunsetHemi, _nightHemi, u);
+      }
+      // Subtle ambient distant express train horn when passing near player
+      this._trainHornCooldown = Math.max(0, this._trainHornCooldown - dt);
+      if (this.interCityTransit?.tramPos && this._trainHornCooldown <= 0 && !this.tramRide.active) {
+        const dTrain = Math.hypot(
+          this.player.x - this.interCityTransit.tramPos.x,
+          this.player.z - this.interCityTransit.tramPos.z
+        );
+        if (dTrain < 28 && (this.interCityTransit.tramSpeed || 0) > 2.5) {
+          this._trainHornCooldown = 22.0;
+          this.audio.playTrainHorn?.();
+        }
+      }
+    }
     if (this.tramRide.active && this.interCityTransit) {
       this.player.x = this.interCityTransit.tramPos.x;
       this.player.y = this.interCityTransit.tramPos.y + 0.85;
@@ -3399,6 +3881,7 @@ export class MysteryEngine {
       mode: this.worldMode,
       progress: this.rideProgress,
       doorsOpen: this.worldMode === 'village' || this.worldMode === 'planet_roam',
+      camera: null,
     });
 
     // Sync character transforms & animations
@@ -3430,6 +3913,15 @@ export class MysteryEngine {
       this.venue.update(dt, t, 0, this.candlesLit, confettiActive, farFromVillage);
     }
     this._updateCamera(dt, t);
+    // Align colossal Lord Vishnu cosmic apparition directly after camera update for zero-lag full-screen framing!
+    if (this.railwaySpace?.vishnuApparition) {
+      this.railwaySpace.vishnuApparition.update(
+        dt,
+        this.camera,
+        this.worldMode === 'space_cruise' ? this.rideProgress : 0,
+        this.worldMode === 'space_cruise'
+      );
+    }
 
     // Smart shadow map throttling: re-render shadow pass only when player moves > 2.0 m
     if (!this.isSoftwareGl && this.renderer.shadowMap.enabled) {
@@ -3520,6 +4012,9 @@ export class MysteryEngine {
       playerPos: { x: this.player.x, y: this.player.y, z: this.player.z, yaw: this.player.yaw },
       photoMode: this.photoMode,
       activeBenchView: this.activeBenchView,
+      activePostcard: this.activePostcard,
+      timeOfDay: this.timeOfDay,
+      postcards: POSTCARD_VIEWPOINTS,
       carouselRide: this.carouselRide,
       carouselSpeed: this.carouselSpeed,
       activeVehicle: this.activeVehicle
@@ -3542,9 +4037,11 @@ export class MysteryEngine {
                 ? 'D'
                 : String(Math.min(7, 1 + Math.floor((Math.abs(this.activeVehicle.speed) / this.activeVehicle.spec.maxSpeed) * 6.5))),
             camMode: this.vehicleCamMode,
+            boosting: Boolean(this.manualBoostHeld || this.keys.shift || this.boostTimer > 0),
             braking: Boolean(this.driveInput.brake > 0.1 || this.keys.s || this.driveInput.handbrake || this.keys.space),
           }
         : null,
+      sprinting: Boolean(this.keys.shift || this.sprintHeld),
       vehiclesList: (this.venue?.vehicles || []).map((v) => ({
         id: v.spec.id,
         kind: v.spec.kind,
@@ -3563,7 +4060,7 @@ export class MysteryEngine {
         sectorDeltaMs: this.sectorDeltaMs,
         starsCollected: this.trackStars.size,
         starsTotal: 8,
-        boosting: this.boostTimer > 0,
+        boosting: Boolean(this.manualBoostHeld || this.keys.shift || this.boostTimer > 0),
         countdown: this._countdownTimer > 0 ? this._countdownStep : this._goGreenTimer > 0 ? -1 : 0,
         ghostActive: Boolean(this._bestGhost && this._bestGhost.length > 2),
         questComplete: this.trackQuestComplete,
@@ -3611,6 +4108,8 @@ export class MysteryEngine {
         };
       })(),
       activeBook: this.activeBook,
+      wishAltarOpen: Boolean(this.wishAltarOpen),
+      worldTreeWishes: this.worldTree?.wishes ? [...this.worldTree.wishes] : [],
       cupcakesCollected: this.cupcakesCollected,
       worldMode: this.worldMode,
       rideProgress: this.rideProgress,
@@ -3620,9 +4119,9 @@ export class MysteryEngine {
       tram: {
         active: this.tramRide.active,
         camMode: this.tramRide.camMode,
-        stopName: this.interCityTransit?.getCurrentStop()?.name || 'Marigold Central',
-        stopCity: this.interCityTransit?.getCurrentStop()?.city || 'Marigold Village',
-        nextStopName: this.interCityTransit?.getNextStop()?.name || 'Little Tokyo Crossing',
+        stopName: this.interCityTransit?.getCurrentStop()?.name || "Jeetu's World South",
+        stopCity: this.interCityTransit?.getCurrentStop()?.city || "Jeetu's World",
+        nextStopName: this.interCityTransit?.getNextStop()?.name || 'Little Tokyo East',
         waiting: (this.interCityTransit?.tramStopTimer || 0) > 0,
         tramX: this.interCityTransit?.tramPos?.x ?? 0,
         tramZ: this.interCityTransit?.tramPos?.z ?? 74,
@@ -3653,6 +4152,11 @@ export class MysteryEngine {
     this.asiaAssets?.dispose();
     this.littleTokyo?.dispose();
     this.interCityTransit?.dispose();
+    this.grandCities?.dispose();
+    this.cityTraffic?.dispose();
+    this.worldTree?.dispose();
+    this.railwaySpace?.vishnuApparition?.dispose();
+    this._cosmicAudio?.dispose();
     this.audio.dispose();
     this.venue.dispose();
     this.pbr.dispose();

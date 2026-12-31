@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ASIA_MODEL_MAP, ASIA_TOTAL_COUNT } from './asiaCatalog.js';
+import { isClearForTree } from './worldClearance.js';
 
 /**
  * CITY 2: NUSANTARA HERITAGE CITY (COMPLETE GRIDDED REDESIGN)
@@ -46,7 +47,7 @@ export class AsiaAssetsManager {
     this.loader.setCrossOrigin('anonymous');
 
     this.group = new THREE.Group();
-    this.group.name = 'NusantaraHeritageCity';
+    this.group.name = 'JaiuusWorldHeritageCity';
     this.root.add(this.group);
 
     this.spawnsGroup = new THREE.Group();
@@ -132,18 +133,33 @@ export class AsiaAssetsManager {
     }
   }
 
-  _prepMaterials(root) {
+  _prepMaterials(root, id = '') {
+    const isBldg = id.startsWith('buildings/') || id.startsWith('landmarks/');
+    const heritagePalette = [0xc97b4b, 0xb85c3a, 0xd4a459, 0x3b6e5c, 0x456382, 0x9e3b33];
+    let palIdx = 0;
+    for (let i = 0; i < id.length; i++) palIdx += id.charCodeAt(i);
+
     root.traverse((obj) => {
       if (!obj.isMesh) return;
       obj.castShadow = true;
       obj.receiveShadow = true;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((m) => {
+      mats.forEach((m, mi) => {
         if (!m) return;
         if (m.map) {
           m.map.colorSpace = THREE.SRGBColorSpace;
           m.map.anisotropy = this.maxAniso;
           m.map.needsUpdate = true;
+        } else if (m.color && !m.transparent) {
+          // NEVER allow completely white/colorless untextured building materials anywhere!
+          const hsl = {};
+          m.color.getHSL(hsl);
+          if (hsl.s < 0.14 && hsl.l > 0.72) {
+            const pick = heritagePalette[(palIdx + mi) % heritagePalette.length];
+            m.color.setHex(isBldg ? pick : 0x8d8274);
+            m.roughness = THREE.MathUtils.clamp(m.roughness ?? 0.72, 0.52, 0.85);
+            m.needsUpdate = true;
+          }
         }
         if (m.emissive && m.emissiveIntensity > 0.45) {
           m.emissiveIntensity = 0.2;
@@ -319,7 +335,7 @@ export class AsiaAssetsManager {
     }
     const stopSign = new THREE.Mesh(
       new THREE.PlaneGeometry(5.8, 1.45),
-      this._makeSignMat('NUSANTARA PLAZA', 'TRAM STOP #2 · MARIGOLD · LITTLE TOKYO')
+      this._makeSignMat("JAIUU'S WORLD PLAZA", "EXPRESS #2 · JEETU'S · TOKYO")
     );
     stopSign.position.set(8, 3.75, -107.15);
     this.group.add(stopSign);
@@ -328,13 +344,13 @@ export class AsiaAssetsManager {
     stopSignB.position.z = -111.85;
     this.group.add(stopSignB);
 
-    // 6. Welcome Archway over South Entry (x=45 where the Marigold GP overpass lands!)
+    // 6. Welcome Archway over South Entry (x=45 where the Grand Overpass lands!)
     this._box(0.75, 7.6, 0.75, goldMat, 39.2, 3.8, -96.5, true);
     this._box(0.75, 7.6, 0.75, goldMat, 50.8, 3.8, -96.5, true);
     this._box(12.8, 1.2, 1.1, new THREE.MeshStandardMaterial({ color: 0x5c221b, roughness: 0.65 }), 45, 7.2, -96.5, true);
     const gateSign = new THREE.Mesh(
       new THREE.PlaneGeometry(7.2, 1.8),
-      this._makeSignMat('NUSANTARA CITY', 'HERITAGE QUARTER · MARKET · MONUMENTS')
+      this._makeSignMat("JAIUU'S WORLD", 'HERITAGE QUARTER · MARKET · MONUMENTS')
     );
     gateSign.position.set(45, 7.2, -95.9);
     this.group.add(gateSign);
@@ -371,7 +387,7 @@ export class AsiaAssetsManager {
             url,
             (gltf) => {
               const root = gltf.scene;
-              this._prepMaterials(root);
+              this._prepMaterials(root, id);
               root.updateMatrixWorld(true);
               const box = new THREE.Box3().setFromObject(root);
               const size = box.getSize(new THREE.Vector3());
@@ -715,8 +731,18 @@ export class AsiaAssetsManager {
       { d: 'Characters', p: 2, id: 'characters/simalungun_man', x: 74.8, z: -170.2, yaw: -1.4, targetHeight: 1.68, anim: 'talk' },
     ];
 
-    this.plannedWorldCount += placements.length;
-    placements.forEach((p) => {
+    const filteredPlacements = placements.filter((p) => {
+      const isTree =
+        p.id.includes('palm') ||
+        p.id.includes('tree') ||
+        p.id.includes('bamboo') ||
+        p.id.includes('banana');
+      if (isTree && !isClearForTree(p.x, p.z, 1.0)) return false;
+      return true;
+    });
+
+    this.plannedWorldCount += filteredPlacements.length;
+    filteredPlacements.forEach((p) => {
       const isChar = p.id.startsWith('characters/');
       const baseY = p.d === 'Gamelan' ? 0.45 : 0;
       this._createInstance(p.id, {

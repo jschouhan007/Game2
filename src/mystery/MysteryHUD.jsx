@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Flower2, Sparkles } from 'lucide-react';
 import {
   M_STATES,
   ZONES,
@@ -690,7 +691,7 @@ const MAP_LANDMARKS = [
 ];
 
 const QUICK_JUMP_SECTORS = [
-  { id: 'street', label: 'Marigold Lane' },
+  { id: 'street', label: "Jeetu's World" },
   { id: 'lobby', label: 'Hotel Lobby' },
   { id: 'artisan_quarter', label: 'Windmill Quarter' },
   { id: 'armory', label: 'Armory & Range' },
@@ -759,10 +760,10 @@ function VillageMapModal({
   const activeViewBox = viewBoxes[mapFocus] || viewBoxes.all;
 
   const extraJumpSectors = [
-    { id: 'nusantara', label: 'Nusantara Split Gate', city: 'Nusantara' },
-    { id: 'nusantara_alun', label: 'Royal Alun-Alun', city: 'Nusantara' },
-    { id: 'nusantara_market', label: 'Pasar & Gamelan', city: 'Nusantara' },
-    { id: 'nusantara_transit', label: 'Transit & Towers', city: 'Nusantara' },
+    { id: 'nusantara', label: "Jaiuu's Split Gate", city: "Jaiuu's World" },
+    { id: 'nusantara_alun', label: 'Royal Alun-Alun', city: "Jaiuu's World" },
+    { id: 'nusantara_market', label: 'Pasar & Gamelan', city: "Jaiuu's World" },
+    { id: 'nusantara_transit', label: 'Transit & Towers', city: "Jaiuu's World" },
     { id: 'little_tokyo', label: 'Sakura Dori', city: 'Little Tokyo' },
     { id: 'tokyo_shrine', label: 'Shinto Shrine', city: 'Little Tokyo' },
     { id: 'tokyo_yatai', label: 'Yatai Alley', city: 'Little Tokyo' },
@@ -779,15 +780,15 @@ function VillageMapModal({
               Three-City Atlas · {collectedStamps.length}/{GOLDEN_STAMPS.length} Stamps · {starsGot}/{starsTotal} Stars
             </p>
             <h2 className="mt-0.5 font-display text-2xl font-bold">
-              Marigold · Nusantara · Little Tokyo
+              Jeetu&apos;s World · Jaiuu&apos;s World · Little Tokyo
             </h2>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 border border-[#b8893a]/40 bg-[#f4ead4] p-0.5">
               {[
                 { id: 'all', label: 'All Cities' },
-                { id: 'marigold', label: 'Marigold' },
-                { id: 'nusantara', label: 'Nusantara' },
+                { id: 'marigold', label: "Jeetu's World" },
+                { id: 'nusantara', label: "Jaiuu's World" },
                 { id: 'tokyo', label: 'Little Tokyo' },
               ].map((tab) => (
                 <button
@@ -1445,10 +1446,12 @@ function CarControllerOverlay({ vehicle, actions }) {
   const [gasHeld, setGasHeld] = useState(false);
   const [brakeHeld, setBrakeHeld] = useState(false);
   const [hbHeld, setHbHeld] = useState(false);
+  const [boostHeld, setBoostHeld] = useState(false);
 
   useEffect(() => {
     return () => {
       actions.setDriveInput({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+      actions.setBoostHeld?.(false);
     };
   }, [actions]);
 
@@ -1644,6 +1647,31 @@ function CarControllerOverlay({ vehicle, actions }) {
               {vehicle.gear} · km/h
             </span>
           </div>
+
+          {/* Unlimited Turbo Speed Boost Button (Shift key also activates!) */}
+          <button
+            type="button"
+            aria-label="Unlimited Speed Boost"
+            className={`flex h-16 w-14 cursor-pointer flex-col items-center justify-center border-2 text-[10px] font-bold uppercase tracking-wider transition sm:h-20 sm:w-16 ${
+              boostHeld || vehicle.boosting
+                ? 'border-[#f5be38] bg-[#b87314] text-[#fff8e0]'
+                : 'border-[#c48d28] bg-[#2c2214] text-[#f5d27a] hover:border-[#f5be38]'
+            }`}
+            {...bindBtn(
+              () => {
+                setBoostHeld(true);
+                actions.setBoostHeld?.(true);
+              },
+              () => {
+                setBoostHeld(false);
+                actions.setBoostHeld?.(false);
+              }
+            )}
+          >
+            <span className="text-sm font-black leading-none">»</span>
+            <span className="mt-1 text-[9px] font-bold tracking-wider">Boost</span>
+            <span className="text-[7px] opacity-80">Shift</span>
+          </button>
 
           {/* Drift / Handbrake Button */}
           <button
@@ -1990,6 +2018,7 @@ export function MysteryHUD({ snapshot, actions }) {
   const [showWardrobe, setShowWardrobe] = useState(false);
   const [showRangeCard, setShowRangeCard] = useState(false);
   const [boothCaption, setBoothCaption] = useState(PHOTO_CAPTIONS[0]);
+  const [wishDraft, setWishDraft] = useState('');
 
   useEffect(() => {
     const mq = window.matchMedia?.('(pointer: coarse)');
@@ -2046,12 +2075,18 @@ export function MysteryHUD({ snapshot, actions }) {
     racing = null,
     armory = null,
     activeBook = null,
+    wishAltarOpen = false,
+    worldTreeWishes = [],
     cupcakesCollected = 0,
     worldMode = 'village',
     rideProgress = 0,
     rideCam = 'chase',
     reunionCardOpen = false,
     tram = null,
+    sprinting = false,
+    timeOfDay = 'day',
+    activePostcard = null,
+    postcards = [],
     toast,
     muted,
     settings = {
@@ -2163,7 +2198,7 @@ export function MysteryHUD({ snapshot, actions }) {
                 )}
               </div>
               <p className="mt-4 text-[11px] tracking-wide text-[#5d646b]">
-                WASD move · Drag to look · E interact · N board · Shift walk faster
+                WASD move · Drag to look · E interact · N board · Shift Sprint / Unlimited Boost
               </p>
             </div>
           </div>
@@ -2287,6 +2322,38 @@ export function MysteryHUD({ snapshot, actions }) {
                     <span className="hidden sm:inline">Story Card</span>
                   </button>
                 )}
+                {worldMode === 'village' && !activeVehicle && (
+                  <div className="hidden items-center gap-0.5 border border-[#b8893a]/45 bg-[#faf6ee]/95 p-0.5 shadow-sm lg:flex" role="group" aria-label="Time of Day">
+                    {['day', 'sunset', 'night'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => actions.setTimeOfDay?.(mode)}
+                        className={`cursor-pointer px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                          timeOfDay === mode
+                            ? 'bg-[#a8323e] text-[#faf6ee]'
+                            : 'text-[#4f483e] hover:bg-[#efe6d5]'
+                        }`}
+                      >
+                        {mode === 'day' ? 'Day' : mode === 'sunset' ? 'Sunset' : 'Night'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMap(false);
+                    setShowWardrobe(false);
+                    actions.openGarden?.();
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap border border-[#b86d82]/75 bg-[#fff2f6] px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider text-[#7d2440] shadow-sm transition hover:border-[#a8323e] hover:bg-[#ffe1ea]"
+                  aria-label="Enter Her Garden"
+                  title="Her Garden · Secret Bloom Valley"
+                >
+                  <Flower2 className="h-3.5 w-3.5 text-[#b83b62]" />
+                  <span className="hidden sm:inline">Her Garden</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2485,12 +2552,12 @@ export function MysteryHUD({ snapshot, actions }) {
               px < -134
                 ? 'Little Tokyo'
                 : pz < -88
-                ? 'Nusantara'
+                ? "Jaiuu's World"
                 : px > 128
                 ? 'Railway'
                 : racing?.onTrack
                 ? 'Grand Prix'
-                : 'Marigold';
+                : "Jeetu's World";
             const gpPts = Array.isArray(racing?.gpLoopPoints) && racing.gpLoopPoints.length > 2
               ? racing.gpLoopPoints.map(([gx, gz]) => `${gx.toFixed(1)},${gz.toFixed(1)}`).join(' ')
               : '';
@@ -2560,6 +2627,40 @@ export function MysteryHUD({ snapshot, actions }) {
             );
           })()}
 
+          {/* ---------------- SCENIC POSTCARD VIEWPOINTS & TIME SWITCH ---------------- */}
+          {state === M_STATES.PLAYING && !showMap && !showWardrobe && !photoMode && !activeVehicle && worldMode === 'village' && postcards.length > 0 && (
+            <div className="pointer-events-auto fixed bottom-6 right-4 z-20 hidden flex-col items-end gap-1.5 sm:flex">
+              {activePostcard && (
+                <button
+                  type="button"
+                  onClick={() => actions.setPostcardView?.(null)}
+                  className="cursor-pointer border border-[#a8323e] bg-[#a8323e] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#faf6ee] shadow-md transition hover:bg-[#8d2833]"
+                >
+                  Exit View · {activePostcard.label}
+                </button>
+              )}
+              <div className="flex items-center gap-1 border border-[#b8893a]/55 bg-[#faf6ee]/95 p-1 shadow-md">
+                <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6e6456]">
+                  Views
+                </span>
+                {postcards.map((vp) => (
+                  <button
+                    key={vp.id}
+                    type="button"
+                    onClick={() => actions.setPostcardView?.(activePostcard?.id === vp.id ? null : vp.id)}
+                    className={`cursor-pointer whitespace-nowrap px-2 py-1 text-[10px] font-bold transition ${
+                      activePostcard?.id === vp.id
+                        ? 'bg-[#2a3340] text-[#faf6ee]'
+                        : 'text-[#1e242b] hover:bg-[#efe6d5]'
+                    }`}
+                  >
+                    {vp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* ---------------- TOAST NOTIFICATION ---------------- */}
           {toast && state === M_STATES.PLAYING && (
             <div className="pointer-events-none fixed left-1/2 top-24 z-30 w-[min(92vw,30rem)] -translate-x-1/2 animate-pop-in border border-[#a8323e]/50 bg-[#faf6ee]/97 px-4 py-2.5 text-center text-xs font-semibold text-[#1e242b] shadow-lg sm:top-6">
@@ -2600,21 +2701,63 @@ export function MysteryHUD({ snapshot, actions }) {
                     </div>
                   )}
 
+                  {/* Always-available Sprint Button while walking (pairs with Shift key!) */}
+                  {!photoMode && (
+                    <div className="pointer-events-auto fixed bottom-6 right-5 z-20 hidden sm:block">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          actions.setSprintHeld?.(true);
+                        }}
+                        onPointerUp={() => actions.setSprintHeld?.(false)}
+                        onPointerLeave={() => actions.setSprintHeld?.(false)}
+                        onPointerCancel={() => actions.setSprintHeld?.(false)}
+                        className={`cursor-pointer touch-none select-none border-2 px-4 py-2 text-xs font-bold uppercase tracking-wider shadow-lg transition ${
+                          sprinting
+                            ? 'border-[#f5be38] bg-[#a8323e] text-[#faf6ee]'
+                            : 'border-[#b8893a] bg-[#faf6ee] text-[#1e242b] hover:border-[#a8323e]'
+                        }`}
+                      >
+                        {sprinting ? 'Sprinting »' : 'Sprint (Shift)'}
+                      </button>
+                    </div>
+                  )}
+
                   {isTouch && (
                     <div className="pointer-events-auto fixed inset-x-0 bottom-5 flex items-end justify-between px-5">
                       <Joystick360 onChange={actions.setJoystick} />
-                      <button
-                        type="button"
-                        onClick={actions.triggerInteract}
-                        disabled={!nearby}
-                        className={`h-14 w-14 border text-xs font-semibold uppercase tracking-wider transition ${
-                          nearby
-                            ? 'cursor-pointer border-[#a8323e] bg-[#a8323e] text-[#faf6ee]'
-                            : 'border-[#b8893a]/35 bg-[#faf6ee]/75 text-[#5d646b]'
-                        }`}
-                      >
-                        Act
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            actions.setSprintHeld?.(true);
+                          }}
+                          onPointerUp={() => actions.setSprintHeld?.(false)}
+                          onPointerLeave={() => actions.setSprintHeld?.(false)}
+                          onPointerCancel={() => actions.setSprintHeld?.(false)}
+                          className={`h-14 w-16 touch-none select-none border-2 text-[10px] font-bold uppercase tracking-wider transition ${
+                            sprinting
+                              ? 'border-[#f5be38] bg-[#a8323e] text-[#faf6ee]'
+                              : 'border-[#b8893a] bg-[#faf6ee] text-[#1e242b]'
+                          }`}
+                        >
+                          Sprint
+                        </button>
+                        <button
+                          type="button"
+                          onClick={actions.triggerInteract}
+                          disabled={!nearby}
+                          className={`h-14 w-14 border text-xs font-semibold uppercase tracking-wider transition ${
+                            nearby
+                              ? 'cursor-pointer border-[#a8323e] bg-[#a8323e] text-[#faf6ee]'
+                              : 'border-[#b8893a]/35 bg-[#faf6ee]/75 text-[#5d646b]'
+                          }`}
+                        >
+                          Act
+                        </button>
+                      </div>
                     </div>
                   )}
                   {/* Equipped Armory Firearm Crosshair + Ammo & Fire Controls (Jeetu's First-Person POV) */}
@@ -2766,6 +2909,97 @@ export function MysteryHUD({ snapshot, actions }) {
         </div>
       )}
 
+      {/* ---------------- YGGDRASIL WISH RIBBON ALTAR MODAL ---------------- */}
+      {wishAltarOpen && state === M_STATES.PLAYING && (
+        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#1e242b]/45 p-4">
+          <div className="w-full max-w-md animate-pop-in border border-[#d68aa8]/70 bg-[#faf6ee] p-6 text-[#1e242b] shadow-2xl">
+            <div className="flex items-center gap-2 text-[#b04b75]">
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <p className="text-[10px] font-bold uppercase tracking-[0.24em]">
+                Yggdrasil Sakura Sanctuary
+              </p>
+            </div>
+            <h2 className="mt-1 font-display text-2xl font-bold leading-snug text-[#1e242b]">
+              Wish Ribbon Altar
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#5d646b]">
+              Hang a glowing silk note on the sacred cedar frame beneath the World Tree. Every ribbon sways here permanently for Jeetu.
+            </p>
+
+            <div className="mt-3.5 flex flex-wrap gap-1.5">
+              {[
+                'May every season bloom for Jeetu!',
+                'Health, joy & blessings always!',
+                'Endless adventures with Jaiuu!',
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setWishDraft(preset)}
+                  className="cursor-pointer border border-[#d68aa8]/55 bg-[#fff8fa] px-2.5 py-1 text-[11px] font-medium text-[#7b3151] transition hover:border-[#b04b75] hover:bg-[#fceaf1]"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <form
+              className="mt-3.5 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = wishDraft.trim();
+                if (!clean) return;
+                actions.addWorldTreeWish?.(clean);
+                setWishDraft('');
+              }}
+            >
+              <input
+                type="text"
+                maxLength={90}
+                value={wishDraft}
+                onChange={(e) => setWishDraft(e.target.value)}
+                placeholder="Write a birthday wish (up to 90 chars)…"
+                className="min-w-0 flex-1 border border-[#b8893a]/55 bg-[#fffdf9] px-3 py-2 text-sm text-[#1e242b] placeholder-[#8c857a] outline-none focus:border-[#b04b75]"
+              />
+              <button
+                type="submit"
+                disabled={!wishDraft.trim()}
+                className="cursor-pointer bg-[#b04b75] px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#fffaf7] transition hover:bg-[#933b60] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Hang Ribbon
+              </button>
+            </form>
+
+            {worldTreeWishes.length > 0 && (
+              <div className="mt-4 max-h-40 space-y-1.5 overflow-y-auto border-t border-[#b8893a]/30 pt-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7b3151]">
+                  Glowing Ribbons ({worldTreeWishes.length})
+                </p>
+                {[...worldTreeWishes].reverse().slice(0, 10).map((w, i) => (
+                  <div
+                    key={w.id || `${w.text}-${i}`}
+                    className="flex items-start gap-2 border-l-2 bg-[#fffdf9] px-2.5 py-1.5 text-xs text-[#2b2a2d]"
+                    style={{ borderLeftColor: w.color || '#f4a8c4' }}
+                  >
+                    <span className="font-medium leading-snug">{w.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={actions.closeWishAltar}
+                className={btnPrimary}
+              >
+                Close Altar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ---------------- VILLAGE MAP & WARDROBE MODALS ---------------- */}
       {showMap && state === M_STATES.PLAYING && !photoMode && (
         <VillageMapModal
@@ -2858,15 +3092,15 @@ export function MysteryHUD({ snapshot, actions }) {
         </div>
       )}
 
-      {/* ---------------- INTER-CITY COMMUTER TRAM RIDE HUD ---------------- */}
+      {/* ---------------- INTER-CITY 3-CAR EXPRESS TRAIN RIDE HUD ---------------- */}
       {tram?.active && worldMode === 'village' && (
-        <div className="pointer-events-auto fixed bottom-6 left-1/2 z-30 flex w-[min(92vw,540px)] -translate-x-1/2 flex-wrap items-center justify-between gap-3 border border-[#2d6a4f]/70 bg-[#faf6ee]/95 px-4 py-3 shadow-2xl">
+        <div className="pointer-events-auto fixed bottom-6 left-1/2 z-30 flex w-[min(92vw,540px)] -translate-x-1/2 flex-wrap items-center justify-between gap-3 border border-[#2d6a4f]/70 bg-[#faf6ee] px-4 py-3 shadow-2xl">
           <div>
             <p className="text-[10px] font-semibold tracking-[0.14em] text-[#2d6a4f]">
-              Inter-City Commuter Tram · {tram.waiting ? `Stopped at ${tram.stopName}` : `Next: ${tram.nextStopName}`}
+              3-Car Express Train · {tram.waiting ? `Stopped at ${tram.stopName}` : `Next: ${tram.nextStopName}`}
             </p>
             <p className="font-display text-sm font-bold text-[#1e242b]">
-              {tram.waiting ? tram.stopCity : 'Marigold · Little Tokyo · Nusantara'}
+              {tram.waiting ? tram.stopCity : "Jeetu's World · Little Tokyo · Jaiuu's World"}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -3411,7 +3645,7 @@ export function MysteryHUD({ snapshot, actions }) {
             <div className="flex items-start justify-between border-b border-[#b8893a]/30 px-6 py-4">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#a8323e]">
-                  Marigold Old Quarter · 22 Rooms, Shops & Sectors
+                  Jeetu&apos;s World · 22 Rooms, Shops &amp; Sectors
                 </p>
                 <h2 className="mt-0.5 font-display text-2xl font-bold">Rooms & Floors</h2>
               </div>

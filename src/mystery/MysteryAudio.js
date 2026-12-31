@@ -840,6 +840,64 @@ export class MysteryAudio {
     });
   }
 
+  playCrosswalkChirp() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const v = 0.022 * this._vols.master * this._vols.sfx;
+    [1318.5, 1568.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.14);
+      g.gain.setValueAtTime(0.0004, now + i * 0.14);
+      g.gain.linearRampToValueAtTime(v, now + i * 0.14 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + i * 0.14 + 0.11);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.13);
+    });
+  }
+
+  playFountainWish() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const v = 0.055 * this._vols.master * this._vols.sfx;
+    [1046.5, 1318.5, 1568.0, 2093.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + 0.25 + i * 0.065);
+      g.gain.setValueAtTime(0.0004, now + 0.25 + i * 0.065);
+      g.gain.linearRampToValueAtTime(v, now + 0.25 + i * 0.065 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + 0.25 + i * 0.065 + 0.48);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + 0.25 + i * 0.065);
+      osc.stop(now + 0.25 + i * 0.065 + 0.52);
+    });
+  }
+
+  playTrainHorn() {
+    const ctx = this.base.ctx;
+    if (!ctx || this._muted) return;
+    const now = ctx.currentTime;
+    const v = 0.032 * this._vols.master * this._vols.ambience;
+    [293.66, 369.99].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.0004, now);
+      g.gain.linearRampToValueAtTime(v, now + 0.14);
+      g.gain.setValueAtTime(v, now + 0.55);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + 1.15);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.2);
+    });
+  }
+
   playClick() { this.base.playClick(); }
   playDialogueBlip(p = 1.0) { this.base.playDialogueBlip(p); }
   playMoo() { this.base.playMoo(); }

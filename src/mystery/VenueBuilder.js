@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isClearForTree } from './worldClearance.js';
 import { ProceduralTextures } from '../scenes/ProceduralTextures.js';
 import { EuropeanLaneBuilder } from './EuropeanLaneBuilder.js';
 import { TownSectorsBuilder } from './TownSectorsBuilder.js';
@@ -117,6 +118,7 @@ export class VenueBuilder {
   }
 
   _addCompositeTree(x, z, y = 0, scale = 1.0, parent = this.root) {
+    if (!isClearForTree(x, z, 0.2)) return;
     const g = new THREE.Group();
     g.position.set(x, y, z);
     g.scale.setScalar(scale);

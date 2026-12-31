@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { LITTLE_TOKYO_MAP } from './littleTokyoCatalog.js';
 
 /**
  * INTER-CITY TRANSIT, OVERPASS BRIDGES & DEDICATED OUTER TRAM LOOP
@@ -22,9 +20,9 @@ import { LITTLE_TOKYO_MAP } from './littleTokyoCatalog.js';
 
 export const TRAM_STOPS = [
   {
-    id: 'marigold',
-    name: 'Marigold South Station',
-    city: 'Marigold Village',
+    id: 'jeetu',
+    name: "Jeetu's World South Station",
+    city: "Jeetu's World",
     x: 0,
     z: 119,
     t: 0.0,
@@ -48,9 +46,9 @@ export const TRAM_STOPS = [
     platRot: Math.PI / 2,
   },
   {
-    id: 'nusantara',
-    name: 'Nusantara South Station',
-    city: 'Nusantara City',
+    id: 'jaiuu',
+    name: "Jaiuu's World South Station",
+    city: "Jaiuu's World",
     x: 8,
     z: -74,
     t: 0.56,
@@ -113,6 +111,7 @@ export class InterCityTransitBuilder {
     this.tramYaw = -Math.PI / 2;
     this.tramStopNorms = [0, 0.25, 0.56];
     this.railSignals = [];
+    this.expressCars = [];
     this._time = 0;
 
     this._buildBridges();
@@ -121,8 +120,7 @@ export class InterCityTransitBuilder {
     this._buildOuterTramStations();
     this._buildOuterTramCorridor();
     this._buildRailCrossingSignals();
-    this._buildTramProceduralFallback();
-    this._loadPolyforkTram();
+    this._buildExpressTrain();
   }
 
   /** Smooth cosine ramp height curve for a bridge span */
@@ -361,8 +359,8 @@ export class InterCityTransitBuilder {
       pillarColor: 0xc6b599,
       archColor: 0x9b6d2e,
       label: {
-        title: 'NORTH NUSANTARA BRIDGE',
-        sub: '← MARIGOLD · NUSANTARA CITY →',
+        title: "JAIUU'S WORLD BRIDGE",
+        sub: "← JEETU'S WORLD · JAIUU'S WORLD →",
         bg: '#2c231a',
         accent: '#d9a441',
       },
@@ -375,7 +373,7 @@ export class InterCityTransitBuilder {
       archColor: 0xb92b21,
       label: {
         title: 'SAKURA CROSSING BRIDGE',
-        sub: '← LITTLE TOKYO · MARIGOLD →',
+        sub: "← LITTLE TOKYO · JEETU'S WORLD →",
         bg: '#1e2c3a',
         accent: '#e05040',
       },
@@ -422,7 +420,7 @@ export class InterCityTransitBuilder {
     }
     const bar = new THREE.Mesh(
       new THREE.PlaneGeometry(7.2, 1.45),
-      this._makeSignTexture('FRIENDSHIP HIGHWAY', 'LITTLE TOKYO ⇄ NUSANTARA CITY', '#243c2f', '#f4c0c7')
+      this._makeSignTexture('FRIENDSHIP HIGHWAY', "LITTLE TOKYO ⇄ JAIUU'S WORLD", '#243c2f', '#f4c0c7')
     );
     bar.position.set(-122, 5.2, -112);
     bar.rotation.y = Math.PI / 2;
@@ -435,9 +433,9 @@ export class InterCityTransitBuilder {
   _buildWayfindingSigns() {
     const postMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.55, metalness: 0.6 });
     const signs = [
-      { x: 40.2, z: -23.5, yaw: 0, title: 'NUSANTARA CITY ↑', sub: 'GRAND OVERPASS · 85 m' },
+      { x: 40.2, z: -23.5, yaw: 0, title: "JAIUU'S WORLD ↑", sub: 'GRAND OVERPASS · 85 m' },
       { x: -75.0, z: 23.0, yaw: Math.PI / 2, title: 'LITTLE TOKYO ←', sub: 'SAKURA CROSSING · 75 m' },
-      { x: -4.5, z: 68.0, yaw: 0, title: 'OUTER TRAM STATION ↓', sub: 'MARIGOLD SOUTH · TOKYO · NUSANTARA' },
+      { x: -4.5, z: 68.0, yaw: 0, title: 'EXPRESS TRAIN ↓', sub: "JEETU'S · TOKYO · JAIUU'S" },
       { x: 78.5, z: 24.5, yaw: -Math.PI / 2, title: 'SPACE EXPRESS →', sub: 'GRAND RAILWAY STATION' },
     ];
     for (const s of signs) {
@@ -473,8 +471,8 @@ export class InterCityTransitBuilder {
       {
         stop: TRAM_STOPS[0],
         roofColor: 0x8d2b35,
-        title: 'MARIGOLD SOUTH STATION',
-        sub: 'TRAM STOP #1 · TOKYO · NUSANTARA',
+        title: "JEETU'S WORLD SOUTH",
+        sub: "EXPRESS #1 · TOKYO · JAIUU'S",
         bg: '#4d1a22',
         accent: '#f2cf7c',
         walk: { w: 12, d: 18, x: 0, z: 112 },
@@ -483,7 +481,7 @@ export class InterCityTransitBuilder {
         stop: TRAM_STOPS[1],
         roofColor: 0x2c4a63,
         title: 'LITTLE TOKYO EAST',
-        sub: 'TRAM STOP #2 · SAKURA DORI WALK',
+        sub: 'EXPRESS #2 · SAKURA DORI WALK',
         bg: '#1e2c3a',
         accent: '#f6a7b6',
         walk: { w: 14, d: 8, x: -131, z: 12 },
@@ -491,8 +489,8 @@ export class InterCityTransitBuilder {
       {
         stop: TRAM_STOPS[2],
         roofColor: 0x6b4728,
-        title: 'NUSANTARA SOUTH',
-        sub: 'TRAM STOP #3 · SPLIT GATE PLAZA',
+        title: "JAIUU'S WORLD SOUTH",
+        sub: 'EXPRESS #3 · SPLIT GATE PLAZA',
         bg: '#2c231a',
         accent: '#d9a441',
         walk: { w: 12, d: 24, x: 8, z: -87 },
@@ -769,95 +767,182 @@ export class InterCityTransitBuilder {
     });
   }
 
-  _buildTramProceduralFallback() {
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 2.7, 8.2),
-      new THREE.MeshStandardMaterial({ color: 0x2c6e54, roughness: 0.45, metalness: 0.15 })
-    );
-    body.position.y = 1.65;
-    body.castShadow = true;
-    const roof = new THREE.Mesh(
-      new THREE.BoxGeometry(2.4, 0.42, 8.4),
-      new THREE.MeshStandardMaterial({ color: 0xf4eee0, roughness: 0.55 })
-    );
-    roof.position.y = 3.15;
-    const win = new THREE.Mesh(
-      new THREE.BoxGeometry(2.38, 1.05, 6.8),
-      new THREE.MeshStandardMaterial({ color: 0x99d1e8, roughness: 0.12, metalness: 0.4 })
-    );
-    win.position.y = 2.05;
-    this.fallbackTram = new THREE.Group();
-    this.fallbackTram.add(body, roof, win);
-    this.tramGroup.add(this.fallbackTram);
+  /**
+   * Articulated 3-Car Express Train (Lead Cab + Passenger Coach + Trailing Cab)
+   * with glowing twin front headlights, red tail lamps, bogies seated flush on
+   * the steel rails, rooftop pantograph meeting the overhead catenary wire,
+   * gangway bellows, AC pods, and rich emerald/cream/gold livery.
+   */
+  _createExpressCarMesh(role = 'mid') {
+    const g = new THREE.Group();
+    const len = 8.4;
+    const w = 2.48;
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x1e6b4f, roughness: 0.34, metalness: 0.24 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf4ecda, roughness: 0.42, metalness: 0.1 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9a438, roughness: 0.28, metalness: 0.78 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x23282f, roughness: 0.6, metalness: 0.52 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x454d56, roughness: 0.48, metalness: 0.45 });
+    const winMat = new THREE.MeshStandardMaterial({ color: 0x9ed4ea, roughness: 0.12, metalness: 0.45 });
+    const litFrameMat = new THREE.MeshBasicMaterial({ color: 0xffe8a6 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x737b85, roughness: 0.3, metalness: 0.88 });
+
+    // Undercarriage chassis frame
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(w - 0.12, 0.38, len), darkMat);
+    chassis.position.y = 0.62;
+    chassis.castShadow = true;
+    g.add(chassis);
+
+    // Lower emerald skirt + cream window band + gold waist stripe
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(w, 0.92, len), greenMat);
+    lower.position.y = 1.24;
+    lower.castShadow = true;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.14, len + 0.02), goldMat);
+    stripe.position.y = 1.66;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 1.38, len - 0.06), creamMat);
+    upper.position.y = 2.4;
+    upper.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.36, len + 0.1), roofMat);
+    roof.position.y = 3.24;
+    roof.castShadow = true;
+    g.add(lower, stripe, upper, roof);
+
+    // Two bogie wheel trucks seated strictly flush on the steel rails (y=0.29!)
+    for (const bz of [-2.45, 2.45]) {
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.32, 1.8), darkMat);
+      bogie.position.set(0, 0.44, bz);
+      g.add(bogie);
+      for (const wz of [-0.62, 0.62]) {
+        for (const wx of [-0.72, 0.72]) {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.12, 12), wheelMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx, 0.3, bz + wz);
+          g.add(wheel);
+        }
+      }
+    }
+
+    // Panoramic passenger windows on both sides with warm interior glow strip
+    for (let i = -3; i <= 3; i++) {
+      if (i === 0) continue; // Center door panel
+      for (const sx of [-1, 1]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.88, 0.84), i % 2 === 0 ? litFrameMat : winMat);
+        win.position.set(sx * (w * 0.5 + 0.01), 2.38, i * 1.05);
+        g.add(win);
+      }
+    }
+    // Center sliding passenger doors
+    for (const sx of [-1, 1]) {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.02, 0.92), greenMat);
+      door.position.set(sx * (w * 0.5 + 0.015), 1.82, 0);
+      const dWin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.92, 0.52), winMat);
+      dWin.position.set(sx * (w * 0.5 + 0.02), 2.28, 0);
+      g.add(door, dWin);
+    }
+
+    // Roof AC pods
+    for (const az of [-2.2, 2.2]) {
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.28, 1.35), creamMat);
+      ac.position.set(0, 3.55, az);
+      g.add(ac);
+    }
+
+    // Articulated diamond pantograph reaching overhead catenary wire (y=4.65) on middle car!
+    if (role === 'mid') {
+      const panBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.1), darkMat);
+      panBase.position.set(0, 3.48, 0);
+      const armA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.08), goldMat);
+      armA.position.set(0, 4.02, -0.32);
+      armA.rotation.x = 0.45;
+      const armB = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.08), goldMat);
+      armB.position.set(0, 4.02, 0.32);
+      armB.rotation.x = -0.45;
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.08, 0.14), darkMat);
+      shoe.position.set(0, 4.58, 0);
+      g.add(panBase, armA, armB, shoe);
+    }
+
+    // Flexible rubber gangway bellows between coupled cars
+    const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.92 });
+    if (role !== 'lead') {
+      const bF = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.35, 0.55), bellowsMat);
+      bF.position.set(0, 2.02, len * 0.5 + 0.26);
+      g.add(bF);
+    }
+    if (role !== 'rear') {
+      const bR = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.35, 0.55), bellowsMat);
+      bR.position.set(0, 2.02, -len * 0.5 - 0.26);
+      g.add(bR);
+    }
+
+    // Aerodynamic front nose + GLOWING TWIN HEADLIGHTS on lead car!
+    if (role === 'lead') {
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 2.08, 1.15), greenMat);
+      nose.position.set(0, 1.85, len * 0.5 + 0.52);
+      nose.castShadow = true;
+      const ws = new THREE.Mesh(new THREE.BoxGeometry(w - 0.36, 0.92, 0.12), winMat);
+      ws.position.set(0, 2.48, len * 0.5 + 1.08);
+      ws.rotation.x = -0.22;
+      const ledSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.32, 0.1),
+        new THREE.MeshBasicMaterial({ color: 0xf6c945 })
+      );
+      ledSign.position.set(0, 3.04, len * 0.5 + 0.98);
+      g.add(nose, ws, ledSign);
+
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6 });
+      const coneMat = new THREE.MeshBasicMaterial({
+        color: 0xfff2bd,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      });
+      for (const sx of [-0.74, 0.74]) {
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 12), hlMat);
+        lamp.rotation.x = Math.PI / 2;
+        lamp.position.set(sx, 1.24, len * 0.5 + 1.11);
+        g.add(lamp);
+
+        // Soft glowing headlight cone projecting down the steel rails ahead!
+        const beam = new THREE.Mesh(new THREE.ConeGeometry(1.35, 9.5, 14, 1, true), coneMat);
+        beam.rotation.x = -Math.PI / 2;
+        beam.position.set(sx, 1.2, len * 0.5 + 5.8);
+        g.add(beam);
+      }
+      const headLight = new THREE.PointLight(0xfff1c4, 14, 24, 1.6);
+      headLight.position.set(0, 1.5, len * 0.5 + 3.2);
+      g.add(headLight);
+    }
+
+    // Rear cab nose + RED TAIL LIGHTS on trailing car!
+    if (role === 'rear') {
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 2.08, 1.1), greenMat);
+      nose.position.set(0, 1.85, -len * 0.5 - 0.48);
+      const rw = new THREE.Mesh(new THREE.BoxGeometry(w - 0.38, 0.88, 0.12), winMat);
+      rw.position.set(0, 2.48, -len * 0.5 - 1.02);
+      rw.rotation.x = 0.2;
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+      for (const sx of [-0.74, 0.74]) {
+        const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), tailMat);
+        tail.rotation.x = Math.PI / 2;
+        tail.position.set(sx, 1.24, -len * 0.5 - 1.05);
+        g.add(tail);
+      }
+      g.add(nose, rw);
+    }
+
+    return g;
   }
 
-  /** Upgrades the commuter tram to the painted Polyfork Little Tokyo `city-tram` GLB seamlessly! */
-  _loadPolyforkTram() {
-    const meta = LITTLE_TOKYO_MAP['city-tram-0d092d'];
-    if (!meta) return;
-    const loader = new GLTFLoader();
-    loader.setCrossOrigin('anonymous');
-    loader.load(
-      meta.url,
-      (gltf) => {
-        const model = gltf.scene;
-        const cGreen = new THREE.Color(0x2c6e52);
-        const cCream = new THREE.Color(0xdfd8c7);
-        const cTrim = new THREE.Color(0x2b333a);
-        model.traverse((c) => {
-          if (!c.isMesh) return;
-          c.castShadow = true;
-          c.receiveShadow = true;
-          const colAttr = c.geometry?.attributes?.color;
-          const posAttr = c.geometry?.attributes?.position;
-          if (colAttr && posAttr) {
-            c.geometry.computeBoundingBox();
-            const bb = c.geometry.boundingBox;
-            const h = Math.max(0.1, bb.max.y - bb.min.y);
-            const arr = colAttr.array;
-            const stride = colAttr.itemSize || 3;
-            for (let i = 0; i < colAttr.count; i++) {
-              const idx = i * stride;
-              const r = arr[idx], g = arr[idx + 1], b = arr[idx + 2];
-              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-              const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-              if (maxC > 0.01 && (maxC - minC) / maxC > 0.25) continue;
-              const yNorm = (posAttr.getY(i) - bb.min.y) / h;
-              const target = luma < 0.2 ? cTrim : yNorm > 0.72 ? cCream : cGreen;
-              const shade = THREE.MathUtils.clamp(0.76 + luma * 0.35, 0.55, 1.1);
-              arr[idx] = Math.min(1, target.r * shade);
-              arr[idx + 1] = Math.min(1, target.g * shade);
-              arr[idx + 2] = Math.min(1, target.b * shade);
-            }
-            colAttr.needsUpdate = true;
-          }
-          const mats = Array.isArray(c.material) ? c.material : [c.material];
-          mats.forEach((m) => {
-            if (!m) return;
-            if (colAttr) m.vertexColors = true;
-            if (m.transparent || m.opacity < 0.88) {
-              m.color.setHex(0x8ecae2);
-              m.roughness = 0.14;
-              m.metalness = 0.35;
-            } else {
-              m.roughness = 0.42;
-              m.metalness = 0.18;
-            }
-            m.needsUpdate = true;
-          });
-        });
-        model.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.set(-center.x, -box.min.y, -center.z);
-        if (this.fallbackTram) this.fallbackTram.visible = false;
-        this.tramGroup.add(model);
-      },
-      undefined,
-      () => {
-        // Keep sleek procedural fallback tram if offline
-      }
-    );
+  _buildExpressTrain() {
+    this.expressCars = [
+      { role: 'lead', offsetM: 0, group: this._createExpressCarMesh('lead') },
+      { role: 'mid', offsetM: -9.4, group: this._createExpressCarMesh('mid') },
+      { role: 'rear', offsetM: -18.8, group: this._createExpressCarMesh('rear') },
+    ];
+    this.expressCars.forEach((car) => {
+      this.group.add(car.group);
+    });
+    this._syncTramTransform();
   }
 
   /** Diagnostic check verifying zero tram spline intersections with tall city buildings! */
@@ -900,12 +985,24 @@ export class InterCityTransitBuilder {
 
   _syncTramTransform() {
     if (!this.tramSpline) return;
+    const totalLen = Math.max(1, this.tramSpline.getLength());
     const p = this.tramSpline.getPointAt(this.tramProgress);
     const pAhead = this.tramSpline.getPointAt((this.tramProgress + 0.004) % 1);
     this.tramPos.copy(p);
     this.tramYaw = Math.atan2(pAhead.x - p.x, pAhead.z - p.z);
     this.tramGroup.position.set(p.x, p.y + 0.06, p.z);
     this.tramGroup.rotation.y = this.tramYaw;
+
+    // Independently track each articulated express car along the curved spline!
+    for (let i = 0; i < this.expressCars.length; i++) {
+      const car = this.expressCars[i];
+      let u = (this.tramProgress + car.offsetM / totalLen) % 1;
+      if (u < 0) u += 1;
+      const cp = this.tramSpline.getPointAt(u);
+      const cpAhead = this.tramSpline.getPointAt((u + 0.004) % 1);
+      car.group.position.set(cp.x, 0.0, cp.z);
+      car.group.rotation.y = Math.atan2(cpAhead.x - cp.x, cpAhead.z - cp.z);
+    }
   }
 
   getMapTramLoopPoints() {

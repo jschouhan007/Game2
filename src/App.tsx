@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MysteryEngine } from './mystery/MysteryEngine.js';
 import { MysteryHUD } from './mystery/MysteryHUD.jsx';
 import { M_STATES } from './mystery/storyData.js';
+import { OpeningPrelude } from './components/OpeningPrelude.tsx';
+import { HerGardenOverlay } from './components/HerGardenOverlay.tsx';
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -9,8 +11,19 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootStage, setBootStage] = useState('Loading 3D engine…');
+  const [showIntro, setShowIntro] = useState(true);
+  const [showGarden, setShowGarden] = useState(false);
+  const engineModulePromiseRef = useRef<Promise<typeof import('./mystery/MysteryEngine.js')> | null>(null);
+
+  // Preload the heavy 3D game chunk quietly in parallel while the Hanumanji intro plays
+  useEffect(() => {
+    if (!engineModulePromiseRef.current) {
+      engineModulePromiseRef.current = import('./mystery/MysteryEngine.js');
+    }
+  }, []);
 
   useEffect(() => {
+    if (showIntro) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onContextLost = (e: Event) => {
@@ -28,8 +41,9 @@ export function App() {
     let raf1 = 0;
     let raf2 = 0;
 
-    // Start downloading the 3D engine chunk immediately in parallel with first paint
-    const engineModulePromise = import('./mystery/MysteryEngine.js');
+    // Reuse the preloaded 3D engine chunk immediately once the blessing intro concludes
+    const engineModulePromise =
+      engineModulePromiseRef.current || import('./mystery/MysteryEngine.js');
 
     raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(async () => {
@@ -64,7 +78,7 @@ export function App() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [showIntro]);
 
   const actions = useMemo(
     () => ({
@@ -105,6 +119,8 @@ export function App() {
       cycleCarouselSpeed: () => engineRef.current?.cycleCarouselSpeed(),
       setDriveInput: (partial: Record<string, unknown>) =>
         engineRef.current?.setDriveInput(partial),
+      setBoostHeld: (held: boolean) => engineRef.current?.setBoostHeld(held),
+      setSprintHeld: (held: boolean) => engineRef.current?.setSprintHeld(held),
       exitVehicle: () => engineRef.current?.exitVehicle(),
       honkVehicle: () => engineRef.current?.honkVehicle(),
       toggleVehicleCamera: () => engineRef.current?.toggleVehicleCamera(),
@@ -132,6 +148,14 @@ export function App() {
       undoAsiaSpawn: () => engineRef.current?.undoAsiaSpawn(),
       clearAsiaSpawns: () => engineRef.current?.clearAsiaSpawns(),
       setAsiaPreferLod2: (flag: boolean) => engineRef.current?.setAsiaPreferLod2(flag),
+      setTimeOfDay: (mode: string) => engineRef.current?.setTimeOfDay(mode),
+      setPostcardView: (id: string | null) => engineRef.current?.setPostcardView(id),
+      closeWishAltar: () => engineRef.current?.closeWishAltar?.(),
+      addWorldTreeWish: (text: string) => engineRef.current?.addWorldTreeWish?.(text),
+      openGarden: () => {
+        engineRef.current?.setExternalPause?.(true);
+        setShowGarden(true);
+      },
     }),
     []
   );
@@ -139,13 +163,22 @@ export function App() {
   const allowCanvasPointer = snapshot?.state === M_STATES.PLAYING;
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#8cc2eb]">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#04030a]">
       <canvas
         ref={canvasRef}
         className={`block h-full w-full touch-none ${allowCanvasPointer ? '' : 'pointer-events-none'}`}
       />
-      <MysteryHUD snapshot={snapshot} actions={actions} />
-      {!snapshot && !bootError && (
+      {!showIntro && !showGarden && <MysteryHUD snapshot={snapshot} actions={actions} />}
+      {showIntro && <OpeningPrelude onComplete={() => setShowIntro(false)} />}
+      {showGarden && (
+        <HerGardenOverlay
+          onClose={() => {
+            setShowGarden(false);
+            engineRef.current?.setExternalPause?.(false);
+          }}
+        />
+      )}
+      {!showIntro && !snapshot && !bootError && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#efe6d5] p-6 text-[#1e242b]">
           <div className="w-full max-w-sm border border-[#b8893a]/55 bg-[#fffdf9] px-7 py-8 text-center shadow-2xl">
             <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-[#b8893a]">

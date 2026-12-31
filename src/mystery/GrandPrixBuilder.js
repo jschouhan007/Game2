@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isClearForTree } from './worldClearance.js';
 
 /**
  * Marigold Grand Prix Perimeter Circuit
@@ -47,9 +48,9 @@ export const TRACK_MEDALS = {
 export const GP_CROSSING_GATES = [
   // South Straight (z ~ 96)
   { id: 'S1', side: 'south', x: -4, z: 96, halfW: 6.5, halfD: 15, rotY: 0, label: 'Festival Gate' },
-  { id: 'S2', side: 'south', x: 28, z: 96, halfW: 6.2, halfD: 15, rotY: 0, label: 'Tram Plaza Gate' },
+  { id: 'S2', side: 'south', x: 28, z: 96, halfW: 6.2, halfD: 15, rotY: 0, label: 'Express Plaza Gate' },
   // North Back Straight (z ~ -54)
-  { id: 'N1', side: 'north', x: 8, z: -53, halfW: 6.4, halfD: 15, rotY: 0, label: 'Nusantara Royal Gate' },
+  { id: 'N1', side: 'north', x: 8, z: -53, halfW: 6.4, halfD: 15, rotY: 0, label: "Jaiuu's World Gate" },
   { id: 'N2', side: 'north', x: 45, z: -55, halfW: 6.4, halfD: 15, rotY: 0, label: 'North Bridge Gate' },
   // West Straight (x ~ -96..-104)
   { id: 'W1', side: 'west', x: -96, z: 30, halfW: 16, halfD: 6.4, rotY: Math.PI / 2, label: 'Sakura Gate' },
@@ -680,7 +681,7 @@ export class GrandPrixBuilder {
     bridge.castShadow = true;
     gantry.add(bridge);
 
-    const bannerMat = this.pbr.signTexture('MARIGOLD GRAND PRIX', {
+    const bannerMat = this.pbr.signTexture("JEETU'S WORLD GRAND PRIX", {
       bg: '#141a24',
       fg: '#faf2dc',
       sub: 'START · FINISH  ·  MONACO PERIMETER CIRCUIT',
@@ -801,7 +802,7 @@ export class GrandPrixBuilder {
     }
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 1.4),
-      this.pbr.signTexture('GRANDSTAND MARIGOLD', { bg: '#182436', fg: '#f8eed4', sub: 'VIP TERRACE · ROYAL BOX', border: '#e5b84b', width: 640, height: 112 })
+      this.pbr.signTexture("JEETU'S WORLD GRANDSTAND", { bg: '#182436', fg: '#f8eed4', sub: 'VIP TERRACE · ROYAL BOX', border: '#e5b84b', width: 640, height: 112 })
     );
     sign.position.set(0, 7.1, -4.48);
     sign.rotation.y = Math.PI;
@@ -974,8 +975,9 @@ export class GrandPrixBuilder {
       const s = this.samples[i];
       const tx = s.x + s.rx * (TRACK_HALF_WIDTH + 9.0 + (i % 3) * 3.5);
       const tz = s.z + s.rz * (TRACK_HALF_WIDTH + 9.0 + (i % 3) * 3.5);
-      // Avoid crowding directly behind the VIP Grandstand
+      // Avoid crowding directly behind the VIP Grandstand OR landing on bridges/roads/rails/gates!
       if (Math.abs(tx) < 28 && tz > 100 && tz < 126) continue;
+      if (!isClearForTree(tx, tz, 2.2)) continue;
       spots.push([tx, tz, 0.85 + (i % 4) * 0.16]);
     }
 
