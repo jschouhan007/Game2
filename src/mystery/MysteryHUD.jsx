@@ -2081,6 +2081,10 @@ export function MysteryHUD({ snapshot, actions }) {
     worldMode = 'village',
     rideProgress = 0,
     rideCam = 'chase',
+    asgardPreset = 'overview',
+    asgardQuality = 'high',
+    asgardIntroActive = false,
+    asgardIntroShotLabel = '',
     reunionCardOpen = false,
     tram = null,
     sprinting = false,
@@ -3050,10 +3054,14 @@ export function MysteryHUD({ snapshot, actions }) {
                 {worldMode === 'rail_depart'
                   ? 'Departing Grand Terminal on Steel Rails'
                   : worldMode === 'space_ascent'
-                  ? 'Booster Rings Ignited — Ascending Through Clouds'
+                  ? 'Thrusters Ignited — Ascending Through the Clouds'
                   : worldMode === 'space_cruise'
-                  ? 'Gliding Past Earth Toward the Verdant Planet'
-                  : 'Soft Touchdown on the Emerald Meadow'}
+                  ? rideProgress < 0.24
+                    ? 'Approaching the Blazing Sun Across the Milky Way'
+                    : rideProgress < 0.78
+                    ? 'Orbiting Around the Sun as Lord Vishnu Towers Beyond'
+                    : 'Setting Course Toward the Floating Realm of Asgard'
+                  : 'Emerging Into Deep Cosmic Space — Approaching Asgard'}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -3129,38 +3137,72 @@ export function MysteryHUD({ snapshot, actions }) {
         </div>
       )}
 
-      {/* ---------------- VERDANT PLANET JAIUU REUNION CARD ---------------- */}
-      {reunionCardOpen && worldMode === 'planet_roam' && (
-        <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#1e242b]/35 p-4">
-          <div className="w-full max-w-md border-2 border-[#b8893a] bg-[#faf6ee] p-6 text-center text-[#1e242b] shadow-2xl">
-            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#2e8f57]">
-              Verdant Emerald Planet · Right On Time
-            </p>
-            <h2 className="mt-1 font-display text-3xl font-bold text-[#1e242b]">
-              “You Made It, Jeetu!”
-            </h2>
-            <div className="mx-auto my-3 h-px w-20 bg-[#b8893a]/60" />
-            <p className="font-display text-base italic leading-relaxed text-[#3a3f47]">
-              Jaiuu glances one last time at his brass wristwatch, grins from ear to ear, and waves under the sunlit gazebo. “I sent the Space Express to bring you straight here — Happy Birthday, my favorite traveler.”
-            </p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={actions.closeReunionCard}
-                className={btnPrimary}
-              >
-                Explore This Planet
-              </button>
-              <button
-                type="button"
-                onClick={actions.returnFromPlanet}
-                className={btnSecondary}
-              >
-                Board Express Home
-              </button>
+      {/* ---------------- COMPLETE ASGARD REALM CAMERA, TOUR & QUALITY DOCK ---------------- */}
+      {worldMode === 'planet_roam' && (
+        <>
+          {asgardIntroActive && asgardIntroShotLabel && (
+            <div className="pointer-events-none fixed top-20 left-1/2 z-30 -translate-x-1/2 border border-[#d6b66f]/60 bg-[#080716]/80 px-5 py-1.5 text-center shadow-lg">
+              <div className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#ffe8ad]">
+                {asgardIntroShotLabel}
+              </div>
             </div>
+          )}
+          <div className="pointer-events-auto fixed bottom-4 left-1/2 z-30 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-1 border border-[#8e85c8]/55 bg-[#0a091a]/92 px-3 py-2 text-[#eef0ff] shadow-2xl">
+            <span className="mr-1 hidden text-[10px] font-bold uppercase tracking-[0.2em] text-[#e8cb84] sm:inline">
+              Asgard
+            </span>
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'palace', label: 'Palace' },
+              { id: 'bifrost', label: 'Bifrost' },
+              { id: 'city', label: 'City' },
+              { id: 'waterfalls', label: 'Waterfalls' },
+              { id: 'underside', label: 'Underside' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => actions.setAsgardPreset?.(p.id)}
+                className={`cursor-pointer border px-2 py-1 text-[10px] font-bold uppercase tracking-wider transition ${
+                  !asgardIntroActive && asgardPreset === p.id
+                    ? 'border-[#d6b66f] bg-[#2a234f] text-[#ffe9b5]'
+                    : 'border-[#5a5488]/60 bg-[#14122b] text-[#d6d4f0] hover:border-[#9e96db]'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+            <span className="mx-1 hidden h-4 w-px bg-[#5a5488]/60 sm:inline-block" />
+            {['high', 'medium', 'low'].map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => actions.setAsgardQuality?.(q)}
+                className={`cursor-pointer border px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider transition ${
+                  asgardQuality === q
+                    ? 'border-[#8ec8ff] bg-[#1b3656] text-[#dff2ff]'
+                    : 'border-[#4a4870]/60 bg-[#100f22] text-[#a9a7cb] hover:border-[#8e85c8]'
+                }`}
+              >
+                {q === 'high' ? 'HQ' : q === 'medium' ? 'Med' : 'Low'}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => (asgardIntroActive ? actions.skipAsgardCinematic?.() : actions.startAsgardCinematic?.())}
+              className="ml-0.5 cursor-pointer border border-[#c79a49]/80 bg-[#2a234f] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#ffe9b5] transition hover:bg-[#3c336e]"
+            >
+              {asgardIntroActive ? 'Skip Tour' : 'Tour'}
+            </button>
+            <button
+              type="button"
+              onClick={actions.returnFromPlanet}
+              className="ml-0.5 cursor-pointer border border-[#c79a49]/80 bg-[#6e2438] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#fff5e6] transition hover:bg-[#872d46]"
+            >
+              Return Home
+            </button>
           </div>
-        </div>
+        </>
       )}
 
       {/* ---------------- TACTILE PUZZLES ---------------- */}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { SkipForward, Volume2, VolumeX, Sparkles } from 'lucide-react';
+import { SkipForward, Volume2, VolumeX } from 'lucide-react';
 import hanumanArtUrl from '../assets/images/hanuman_ji_sacred_1798709239453.jpg';
 import { HanumanAudio } from '../mystery/HanumanAudio.js';
 
@@ -37,12 +37,12 @@ const CORE_POS = new THREE.Vector3(0, MURTI_Y - 1.98, 0);
 const WISH_CENTER_Y = -2.28;
 
 const PHASE_CAPTIONS: Record<IntroPhase, string> = {
-  comet: 'A Sacred Light Descends',
-  assemble: 'Invoking Lord Hanuman',
-  scan: 'Ram Naam · Divine Radiance',
-  reveal: 'Blessings Illuminate',
+  comet: '',
+  assemble: '',
+  scan: '',
+  reveal: '',
   wishes: 'Jai Shri Ram · Happy Birthday Jeetu',
-  exiting: 'Entering Marigold Village',
+  exiting: '',
 };
 
 function clamp01(v: number): number {
@@ -428,7 +428,6 @@ export function HanumanIntroOverlay({ onComplete }: HanumanIntroOverlayProps) {
   const exitStartRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<IntroPhase>('comet');
-  const [progress, setProgress] = useState(0);
   const [muted, setMuted] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [overlayOpacity, setOverlayOpacity] = useState(1);
@@ -1275,7 +1274,6 @@ export function HanumanIntroOverlay({ onComplete }: HanumanIntroOverlayProps) {
     const startSec = performance.now() * 0.001;
     let lastSec = startSec;
     let lastPhase: IntroPhase = 'comet';
-    let lastUiUpdate = 0;
 
     const animate = () => {
       if (disposed) return;
@@ -1351,10 +1349,6 @@ export function HanumanIntroOverlay({ onComplete }: HanumanIntroOverlayProps) {
       if (nextPhase !== lastPhase) {
         lastPhase = nextPhase;
         setPhase(nextPhase);
-      }
-      if (nowSec - lastUiUpdate > 0.08) {
-        lastUiUpdate = nowSec;
-        setProgress(clamp01(t / TOTAL_DURATION));
       }
 
       // 1. Background & Stars
@@ -1548,17 +1542,6 @@ export function HanumanIntroOverlay({ onComplete }: HanumanIntroOverlayProps) {
               {!audioUnlocked ? 'Sound' : muted ? 'Muted' : 'Sound On'}
             </span>
           </button>
-
-          {!audioUnlocked && (
-            <button
-              type="button"
-              onClick={unlockAudio}
-              className="flex cursor-pointer items-center gap-1.5 border border-[#ffb857]/30 bg-[#090616]/80 px-3 py-2 text-[10px] font-medium tracking-[0.14em] text-[#f6d598] transition hover:border-[#ffb857]/70 hover:text-white"
-            >
-              <Sparkles className="h-3 w-3 text-[#ffb857]" />
-              <span>Tap for bell &amp; flute</span>
-            </button>
-          )}
         </div>
 
         <button
@@ -1571,18 +1554,17 @@ export function HanumanIntroOverlay({ onComplete }: HanumanIntroOverlayProps) {
         </button>
       </div>
 
-      {/* Bottom Whisper Caption & Razor-Thin Golden Timeline */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 flex flex-col items-center px-6 pb-6 sm:pb-7">
-        <p className="text-center text-[10px] font-medium uppercase tracking-[0.28em] text-[#f7d99c]/75 sm:text-[11px]">
-          {PHASE_CAPTIONS[phase]}
-        </p>
-        <div className="mt-2.5 h-[1px] w-44 overflow-hidden bg-[#ffb857]/20 sm:w-56">
-          <div
-            className="h-full bg-[#ffb857] transition-all duration-100"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
+      {/* Only keep the sacred birthday wish caption cleanly below the golden lotus (no progress bar or status captions) */}
+      {PHASE_CAPTIONS[phase] && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 flex flex-col items-center bg-gradient-to-t from-[#04030a]/92 via-[#04030a]/45 to-transparent px-6 pb-2.5 pt-6 sm:pb-3.5">
+          <p
+            className="text-center text-[10px] font-medium uppercase tracking-[0.28em] text-[#ffe6ae] sm:text-[11px]"
+            style={{ textShadow: '0 2px 10px rgba(4,3,10,0.98), 0 0 18px rgba(4,3,10,0.92)' }}
+          >
+            {PHASE_CAPTIONS[phase]}
+          </p>
         </div>
-      </div>
+      )}
     </div>
   );
 }

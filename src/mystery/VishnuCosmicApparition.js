@@ -325,6 +325,7 @@ export class VishnuCosmicApparition {
     this._uAssemble = { value: 0 };
     this._uOpacity = { value: 0 };
     this._uGlow = { value: 1 };
+    this._uPointScale = { value: 1 };
 
     this._haloMesh = null;
     this._auraMesh = null;
@@ -339,15 +340,15 @@ export class VishnuCosmicApparition {
   }
 
   _buildHaloAndAura() {
-    const glowTex = makeGlowTex('rgba(255,244,200,0.95)', 'rgba(130,185,255,0.42)');
+    const glowTex = makeGlowTex('rgba(255,222,148,0.88)', 'rgba(255,168,66,0.22)');
     const chakraTex = makeChakraHaloTex();
     this._texs.push(glowTex, chakraTex);
 
-    // 1. Massive soft cosmic aura behind Lord Vishnu
-    const auraGeo = new THREE.PlaneGeometry(1.75, 1.75);
+    // 1. Subtle warm golden cosmic backdrop glow behind Lord Vishnu
+    const auraGeo = new THREE.PlaneGeometry(1.78, 1.78);
     const auraMat = new THREE.MeshBasicMaterial({
       map: glowTex,
-      color: 0xdcb8ff,
+      color: 0xffd27a,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -396,25 +397,7 @@ export class VishnuCosmicApparition {
     this._miniChakra.frustumCulled = false;
     this.group.add(this._miniChakra);
 
-    // 4. Three breathing concentric golden-blue cosmic energy rings expanding outward
-    for (let i = 0; i < 3; i++) {
-      const rGeo = new THREE.RingGeometry(0.46, 0.485, 72);
-      const rMat = new THREE.MeshBasicMaterial({
-        color: i === 1 ? 0x8fd2ff : 0xffd278,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      this._geos.push(rGeo);
-      this._mats.push(rMat);
-      const ring = new THREE.Mesh(rGeo, rMat);
-      ring.position.set(0, 0.04, -0.18);
-      ring.frustumCulled = false;
-      this._auraRings.push({ mesh: ring, mat: rMat, phase: i / 3 });
-      this.group.add(ring);
-    }
+    // Concentric expanding white rings intentionally removed so only Lord Vishnu's golden aura & particles glow organically.
 
     // 5. Rising sacred stardust embers sweeping upward around Vishnu
     const emberCount = this.isSoftwareGl ? 140 : 380;
@@ -604,6 +587,7 @@ export class VishnuCosmicApparition {
             uTime: this._uTime,
             uAssemble: this._uAssemble,
             uOpacity: this._uOpacity,
+            uPointScale: this._uPointScale,
           },
           vertexShader: /* glsl */ `
             attribute vec3 aScatter;
@@ -613,6 +597,7 @@ export class VishnuCosmicApparition {
             attribute float aPhase;
             uniform float uTime;
             uniform float uAssemble;
+            uniform float uPointScale;
             varying vec3 vColor;
             varying float vAlpha;
 
@@ -641,11 +626,11 @@ export class VishnuCosmicApparition {
               vAlpha = mix(0.28, 0.96, ease);
 
               vec4 mv = modelViewMatrix * vec4(p, 1.0);
-              float ps = aSize * mix(1.35, 1.0, ease) * (250.0 / max(1.0, -mv.z));
-              gl_PointSize = clamp(ps, 1.4, this.isSoftwareGl ? 6.0 : 9.5);
+              float ps = aSize * uPointScale * mix(1.35, 1.0, ease) * (250.0 / max(1.0, -mv.z));
+              gl_PointSize = clamp(ps, 1.5, this.isSoftwareGl ? 6.5 : 11.0);
               gl_Position = projectionMatrix * mv;
             }
-          `.replace('this.isSoftwareGl ? 6.0 : 9.5', this.isSoftwareGl ? '6.0' : '9.5'),
+          `.replace('this.isSoftwareGl ? 6.5 : 11.0', this.isSoftwareGl ? '6.5' : '11.0'),
           fragmentShader: /* glsl */ `
             uniform float uOpacity;
             varying vec3 vColor;
@@ -743,16 +728,67 @@ export class VishnuCosmicApparition {
       this._miniChakra.material.opacity = opacity * Math.max(0, (assemble - 0.25) / 0.75) * 0.78;
     }
     if (this._auraMesh && this._auraMesh.material) {
-      this._auraMesh.material.opacity = opacity * (0.36 + 0.14 * Math.sin(this._time * 1.1));
+      this._auraMesh.material.opacity = opacity * (0.24 + 0.08 * Math.sin(this._time * 0.9));
+    }
+  }
+
+  /**
+   * True 3D world-anchored cosmic reveal behind the humongous burning Sun!
+   * As the camera pulls far back past the Space Express and Sun, Lord Vishnu towers
+   * directly behind them across the Milky Way starfield with genuine parallax depth.
+   */
+  updateWorldAnchored(dt, camera, spaceProgress = 0, visible = false, worldPos = null, worldHeight = 620) {
+    this.group.visible = Boolean(visible);
+    if (!visible) {
+      this._uOpacity.value = 0;
+      return;
     }
 
-    // Expanding breathing cosmic energy waves radiating outward into the Milky Way
-    this._auraRings.forEach(({ mesh, mat, phase }) => {
-      const cy = (this._time * 0.22 + phase) % 1;
-      const sc = 0.65 + cy * 1.65;
-      mesh.scale.setScalar(sc);
-      mat.opacity = Math.sin(cy * Math.PI) * opacity * (0.2 + assemble * 0.22);
-    });
+    this._time += dt;
+    this._uTime.value = this._time;
+
+    // Reveal starts gently during solar zoom-out (0.26) and holds steady throughout the entire behind-Sun orbit (0.34 → 0.80)
+    const startP = 0.26;
+    const endP = 0.90;
+    const u = Math.max(0, Math.min(1, (spaceProgress - startP) / (endP - startP)));
+
+    const fadeIn = Math.min(1, u / 0.18);
+    const fadeOut = u > 0.82 ? Math.max(0, (1 - u) / 0.18) : 1;
+    const opacity = Math.pow(Math.max(fadeIn, 0), 0.72) * fadeOut;
+    const assemble = Math.max(0, Math.min(1, u / 0.34));
+
+    this._uOpacity.value = opacity;
+    this._uAssemble.value = assemble;
+    this._uPointScale.value = 3.25;
+    this._progress = u;
+
+    if (worldPos) {
+      // Subtle divine rising lift as particles crystallize directly behind the Sun
+      const riseOffset = (1 - Math.pow(Math.max(1 - assemble, 0), 2)) * 26;
+      this.group.position.set(worldPos.x, worldPos.y + riseOffset, worldPos.z);
+    }
+    if (camera) {
+      // Face smoothly toward the receding camera while staying upright in cosmic space
+      this.group.lookAt(camera.position.x, this.group.position.y, camera.position.z);
+    }
+    const growPulse = 0.96 + assemble * 0.04 + Math.sin(this._time * 0.44) * 0.008;
+    this.group.scale.setScalar(worldHeight * growPulse);
+
+    if (this._veilMesh && this._veilMesh.material) {
+      const veilT = Math.max(0, Math.min(1, (assemble - 0.2) / 0.52));
+      this._veilMesh.material.opacity = veilT * veilT * opacity * 0.94;
+    }
+    if (this._haloMesh && this._haloMesh.material) {
+      this._haloMesh.rotation.z = this._time * 0.12;
+      this._haloMesh.material.opacity = opacity * (0.28 + assemble * 0.36);
+    }
+    if (this._miniChakra && this._miniChakra.material) {
+      this._miniChakra.rotation.z = -this._time * 2.2;
+      this._miniChakra.material.opacity = opacity * Math.max(0, (assemble - 0.16) / 0.84) * 0.85;
+    }
+    if (this._auraMesh && this._auraMesh.material) {
+      this._auraMesh.material.opacity = opacity * (0.26 + 0.09 * Math.sin(this._time * 0.9));
+    }
   }
 
   dispose() {

@@ -37,8 +37,6 @@ export function OpeningPrelude({ onComplete }: OpeningPreludeProps) {
     }
   }, [onComplete]);
 
-  const activeIdx = ACTS.findIndex((a) => a.id === act);
-
   return (
     <div className="fixed inset-0 z-[100] bg-[#04030a]">
       {act === 'hanuman' && (
@@ -63,34 +61,6 @@ export function OpeningPrelude({ onComplete }: OpeningPreludeProps) {
             >
               {muted ? <VolumeX className="h-3.5 w-3.5 text-[#ff9cc6]" /> : <Volume2 className="h-3.5 w-3.5 text-[#ff9cc6]" />}
             </button>
-
-            <div className="flex items-center gap-1 border border-white/20 bg-[#090612]/75 px-2.5 py-1.5">
-              {ACTS.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setAct(item.id)}
-                  className={`flex cursor-pointer items-center gap-1.5 px-2 py-0.5 text-[10px] uppercase tracking-[0.16em] transition ${
-                    idx === activeIdx
-                      ? 'text-white font-semibold'
-                      : idx < activeIdx
-                      ? 'text-[#ffb8d4]/75 hover:text-white'
-                      : 'text-white/40 hover:text-white/80'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-1.5 w-1.5 rounded-full ${
-                      idx === activeIdx
-                        ? 'bg-[#ff8fb8]'
-                        : idx < activeIdx
-                        ? 'bg-[#ffb8d4]/60'
-                        : 'bg-white/30'
-                    }`}
-                  />
-                  <span className="hidden sm:inline">{item.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-2">

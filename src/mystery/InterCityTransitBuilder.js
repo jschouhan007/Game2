@@ -861,18 +861,7 @@ export class InterCityTransitBuilder {
       g.add(panBase, armA, armB, shoe);
     }
 
-    // Flexible rubber gangway bellows between coupled cars
-    const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x20242a, roughness: 0.92 });
-    if (role !== 'lead') {
-      const bF = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.35, 0.55), bellowsMat);
-      bF.position.set(0, 2.02, len * 0.5 + 0.26);
-      g.add(bF);
-    }
-    if (role !== 'rear') {
-      const bR = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.35, 0.55), bellowsMat);
-      bR.position.set(0, 2.02, -len * 0.5 - 0.26);
-      g.add(bR);
-    }
+    // Dynamic articulated gangway bellows are bridged live between coupled cars in _buildExpressTrain / _syncTramTransform
 
     // Aerodynamic front nose + GLOWING TWIN HEADLIGHTS on lead car!
     if (role === 'lead') {
@@ -935,13 +924,31 @@ export class InterCityTransitBuilder {
 
   _buildExpressTrain() {
     this.expressCars = [
-      { role: 'lead', offsetM: 0, group: this._createExpressCarMesh('lead') },
-      { role: 'mid', offsetM: -9.4, group: this._createExpressCarMesh('mid') },
-      { role: 'rear', offsetM: -18.8, group: this._createExpressCarMesh('rear') },
+      { role: 'lead', offsetM: 0, halfLen: 4.2, group: this._createExpressCarMesh('lead') },
+      { role: 'mid', offsetM: -9.4, halfLen: 4.2, group: this._createExpressCarMesh('mid') },
+      { role: 'rear', offsetM: -18.8, halfLen: 4.2, group: this._createExpressCarMesh('rear') },
     ];
     this.expressCars.forEach((car) => {
       this.group.add(car.group);
     });
+
+    // Dynamic pleated accordion gangway bellows bridging exact car couplers around curves
+    this.expressBellows = [];
+    const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x1d2128, roughness: 0.92 });
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x383f4a, roughness: 0.65, metalness: 0.4 });
+    for (let i = 0; i < this.expressCars.length - 1; i++) {
+      const bGroup = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.BoxGeometry(1.86, 2.28, 1.0), bellowsMat);
+      core.position.y = 2.02;
+      bGroup.add(core);
+      [-0.32, 0, 0.32].forEach((rz) => {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.36, 0.08), ribMat);
+        rib.position.set(0, 2.02, rz);
+        bGroup.add(rib);
+      });
+      this.expressBellows.push(bGroup);
+      this.group.add(bGroup);
+    }
     this._syncTramTransform();
   }
 
@@ -993,15 +1000,43 @@ export class InterCityTransitBuilder {
     this.tramGroup.position.set(p.x, p.y + 0.06, p.z);
     this.tramGroup.rotation.y = this.tramYaw;
 
-    // Independently track each articulated express car along the curved spline!
+    // Independently track each articulated express car along the curved spline with gentle roll sway!
+    const swayAmt = Math.min(1, this.tramSpeed / 0.022) * 0.022;
+    const bounceAmt = Math.min(1, this.tramSpeed / 0.022) * 0.018;
     for (let i = 0; i < this.expressCars.length; i++) {
       const car = this.expressCars[i];
       let u = (this.tramProgress + car.offsetM / totalLen) % 1;
       if (u < 0) u += 1;
       const cp = this.tramSpline.getPointAt(u);
       const cpAhead = this.tramSpline.getPointAt((u + 0.004) % 1);
-      car.group.position.set(cp.x, 0.0, cp.z);
-      car.group.rotation.y = Math.atan2(cpAhead.x - cp.x, cpAhead.z - cp.z);
+      const yaw = Math.atan2(cpAhead.x - cp.x, cpAhead.z - cp.z);
+      const dy = cpAhead.y - cp.y;
+      const horiz = Math.hypot(cpAhead.x - cp.x, cpAhead.z - cp.z) || 1;
+      const pitch = -Math.atan2(dy, horiz);
+      const roll = Math.sin(this._time * 2.1 + i * 1.45) * swayAmt;
+      const bobY = Math.sin(this._time * 4.8 + i * 1.9) * bounceAmt;
+      car.group.position.set(cp.x, bobY, cp.z);
+      car.group.rotation.order = 'YXZ';
+      car.group.rotation.set(pitch, yaw, roll);
+    }
+
+    // Bridge dynamic accordion gangway bellows between exact coupled car ends (rear of i -> front of i+1)
+    if (this.expressBellows && this.expressBellows.length) {
+      const rearEnd = new THREE.Vector3();
+      const frontEnd = new THREE.Vector3();
+      const mid = new THREE.Vector3();
+      for (let i = 0; i < this.expressBellows.length; i++) {
+        const cA = this.expressCars[i];
+        const cB = this.expressCars[i + 1];
+        const b = this.expressBellows[i];
+        rearEnd.set(0, 0, -cA.halfLen).applyEuler(cA.group.rotation).add(cA.group.position);
+        frontEnd.set(0, 0, cB.halfLen).applyEuler(cB.group.rotation).add(cB.group.position);
+        mid.copy(rearEnd).add(frontEnd).multiplyScalar(0.5);
+        const dist = Math.max(0.32, rearEnd.distanceTo(frontEnd));
+        b.position.copy(mid);
+        b.lookAt(frontEnd);
+        b.scale.set(1, 1, dist);
+      }
     }
   }
 

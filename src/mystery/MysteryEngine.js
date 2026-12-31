@@ -19,10 +19,9 @@ import { GP_CROSSING_GATES } from './GrandPrixBuilder.js';
 import {
   RailwaySpaceBuilder,
   PLATFORM_BOARD_POS,
-  PLANET_RETURN_POS,
-  PLANET_JAIUU_POS,
   TRACK_X,
 } from './RailwaySpaceBuilder.js';
+import { ASGARD_CAMERA_PRESETS } from './asgard/AsgardRealm.js';
 
 const SAVE_KEY = 'jeetu_birthday_case_save_v2';
 
@@ -221,10 +220,23 @@ export class MysteryEngine {
       sfx: this.settings.sfxVol,
     });
 
-    // Space Express & Emerald Planet Journey State
+    // Space Express & Asgard Realm Journey State
     this.worldMode = 'village'; // 'village' | 'rail_depart' | 'space_ascent' | 'space_cruise' | 'planet_landing' | 'planet_roam'
     this.rideProgress = 0;
     this.rideCam = 'chase'; // 'chase' | 'dome' | 'front'
+    this.asgardPreset = 'overview'; // 'overview' | 'palace' | 'bifrost' | 'city' | 'waterfalls' | 'underside'
+    this.asgardQuality = this.isSoftwareGl ? 'medium' : 'high';
+    this.asgardIntroActive = false;
+    this.asgardIntroProgress = 0;
+    this.asgardIntroShotLabel = '';
+    this.asgardDist = 1760;
+    this.asgardTarget = new THREE.Vector3(24, 18, 22);
+    this._asgardTargetGoal = new THREE.Vector3(24, 18, 22);
+    this._asgardYawGoal = 0.62;
+    this._asgardPitchGoal = 0.25;
+    this._asgardDistGoal = 1760;
+    this._asgardTransition = false;
+    this._savedVillageFog = null;
     this.reunionMet = false;
     this.reunionCardOpen = false;
     // Inter-City Commuter Tram Ride State
@@ -550,6 +562,12 @@ export class MysteryEngine {
         this.seatLookPitch = THREE.MathUtils.clamp(this.seatLookPitch + dy * s, -1.48, 1.48);
         return;
       }
+      if (this.worldMode === 'planet_roam') {
+        this._asgardTransition = false;
+        this.camYaw -= dx * 0.0052;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0048, -1.05, 1.24);
+        return;
+      }
       this.camYaw -= dx * s;
       this.camPitch = THREE.MathUtils.clamp(
         this.camPitch + dy * s,
@@ -576,6 +594,13 @@ export class MysteryEngine {
     };
     this._onWheel = (e) => {
       if (this.state !== M_STATES.PLAYING) return;
+      if (this.worldMode === 'planet_roam') {
+        if (this.asgardIntroActive) this.skipAsgardCinematic();
+        this._asgardTransition = false;
+        this.asgardDist = THREE.MathUtils.clamp(this.asgardDist + e.deltaY * 1.15, 220, 3600);
+        this._asgardDistGoal = this.asgardDist;
+        return;
+      }
       if (this.equippedWeaponId && !this.activeVehicle) return;
       this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, 2.4, 7.8);
     };
@@ -885,9 +910,26 @@ export class MysteryEngine {
       if (f?.rig?.root) f.rig.root.visible = isVillage;
     });
     this.worldTree?.setVisible(isVillage);
-    // Keep camera far plane roomy enough for Milky Way sky dome, Sun, Saturn & colossal Vishnu
-    const wantFar = isSpace ? 1750 : isPlanet ? 620 : 820;
-    if (this.camera && this.camera.far !== wantFar) {
+    // Keep Earth's daylight sun/hemi off during Asgard exterior so Asgard's cosmic lighting rig shines purely
+    if (this.sun) this.sun.visible = !isPlanet;
+    if (this.hemi) this.hemi.visible = !isPlanet;
+    // Apply subtle distance fog for kilometer-scale cosmic atmospheric separation inside Asgard
+    if (isPlanet) {
+      if (!this._savedVillageFog && this.scene.fog && !(this.scene.fog.isFogExp2 && this.scene.fog.color.getHex() === 0x07081a)) {
+        this._savedVillageFog = this.scene.fog;
+      }
+      this.scene.fog = new THREE.FogExp2(0x07081a, 0.00016);
+    } else if (this._savedVillageFog) {
+      this.scene.fog = this._savedVillageFog;
+      this._savedVillageFog = null;
+    } else if (isSpace) {
+      this.scene.fog = null;
+    }
+    // Keep camera near/far planes tuned per realm so multi-kilometer Asgard & 6200m nebula stay razor-sharp
+    const wantNear = isPlanet ? 1.5 : isSpace ? 0.5 : 0.06;
+    const wantFar = isPlanet ? 15000 : isSpace ? 4200 : 820;
+    if (this.camera && (this.camera.far !== wantFar || this.camera.near !== wantNear)) {
+      this.camera.near = wantNear;
       this.camera.far = wantFar;
       this.camera.updateProjectionMatrix();
     }
@@ -931,19 +973,76 @@ export class MysteryEngine {
     this.rideProgress = 1;
     this._stopCosmicAudio();
     this._setWorldLayerVisibility('planet');
-    this.jeetuRig.root.visible = true;
+    this.jeetuRig.root.visible = false;
     this.railwaySpace.parkTrainOnPlanet();
-    this.player.x = PLANET_RETURN_POS.x;
-    this.player.y = PLANET_RETURN_POS.y;
-    this.player.z = PLANET_RETURN_POS.z;
-    this.player.yaw = Math.PI;
-    this.camYaw = 0;
-    this.camPitch = 0.22;
+    const preset = ASGARD_CAMERA_PRESETS.overview;
+    this.asgardPreset = 'overview';
+    this.camYaw = preset.yaw;
+    this.camPitch = preset.pitch;
+    this.asgardDist = preset.dist;
+    this.asgardTarget.copy(preset.target);
+    this._asgardYawGoal = preset.yaw;
+    this._asgardPitchGoal = preset.pitch;
+    this._asgardDistGoal = preset.dist;
+    this._asgardTargetGoal.copy(preset.target);
+    this._asgardTransition = false;
     this.zoneId = 'planet';
-    this.scene.background = new THREE.Color(0x86d9d6);
-    this.sun.intensity = 2.25;
+    this.scene.background = new THREE.Color(0x050411);
     this.state = M_STATES.PLAYING;
-    this._showToast('Welcome to the Emerald Sanctuary Planet! Walk past the crystal arches to meet Jaiuu.');
+    this.railwaySpace.asgardRealm?.setQuality?.(this.asgardQuality);
+    this.startAsgardCinematic();
+    this._showToast('Arrived at Asgard · Watch the arrival tour or drag anytime to explore.');
+    this._emit(true);
+  }
+
+  setAsgardPreset(presetId = 'overview') {
+    if (this.asgardIntroActive) {
+      this.asgardIntroActive = false;
+      this.asgardIntroShotLabel = '';
+    }
+    const preset = ASGARD_CAMERA_PRESETS[presetId] || ASGARD_CAMERA_PRESETS.overview;
+    this.asgardPreset = preset.id;
+    this._asgardYawGoal = preset.yaw;
+    this._asgardPitchGoal = preset.pitch;
+    this._asgardDistGoal = preset.dist;
+    this._asgardTargetGoal.copy(preset.target);
+    this._asgardTransition = true;
+    this.audio.playClick();
+    this._emit(true);
+  }
+
+  setAsgardQuality(level = 'high') {
+    const q = level === 'low' || level === 'medium' ? level : 'high';
+    this.asgardQuality = q;
+    this.railwaySpace?.asgardRealm?.setQuality?.(q);
+    this.audio.playClick();
+    this._showToast(`Asgard graphics quality: ${q.toUpperCase()}`);
+    this._emit(true);
+  }
+
+  startAsgardCinematic() {
+    this.asgardIntroActive = true;
+    this.asgardIntroProgress = 0;
+    this.asgardIntroShotLabel = 'The Cosmos';
+    this._asgardTransition = false;
+    this._emit(true);
+  }
+
+  skipAsgardCinematic() {
+    if (!this.asgardIntroActive) return;
+    this.asgardIntroActive = false;
+    this.asgardIntroProgress = 1;
+    this.asgardIntroShotLabel = '';
+    const preset = ASGARD_CAMERA_PRESETS.overview;
+    this.asgardPreset = 'overview';
+    this.camYaw = preset.yaw;
+    this.camPitch = preset.pitch;
+    this.asgardDist = preset.dist;
+    this.asgardTarget.copy(preset.target);
+    this._asgardYawGoal = preset.yaw;
+    this._asgardPitchGoal = preset.pitch;
+    this._asgardDistGoal = preset.dist;
+    this._asgardTargetGoal.copy(preset.target);
     this._emit(true);
   }
 
@@ -961,7 +1060,7 @@ export class MysteryEngine {
     this._setWorldLayerVisibility('village');
     this.jeetuRig.root.visible = false;
     this.railwaySpace.parkTrainAtStation();
-    this._showToast('All aboard! Marigold Space Express departing for the Milky Way & Emerald Planet…');
+    this._showToast('All aboard! Royal Space Express departing for the Milky Way & Asgard…');
     this._emit(true);
   }
 
@@ -1515,24 +1614,8 @@ export class MysteryEngine {
     let best = null;
     let bestD = Infinity;
 
-    // 0. Check Emerald Planet Interactables (Jaiuu watching his watch & Return Train)
+    // 0. Asgard Phase 1 is an exterior floating-continent showcase (no ground walk interactables yet)
     if (this.worldMode === 'planet_roam') {
-      const dj = Math.hypot(x - PLANET_JAIUU_POS.x, z - PLANET_JAIUU_POS.z);
-      if (dj < 4.5) {
-        return {
-          kind: 'planet_jaiuu',
-          id: 'planet_jaiuu',
-          label: this.reunionMet ? 'Talk · Jaiuu (Smiling!)' : 'Meet · Jaiuu (Checking His Watch)',
-        };
-      }
-      const dt = Math.hypot(x - PLANET_RETURN_POS.x, z - PLANET_RETURN_POS.z);
-      if (dt < 4.5) {
-        return {
-          kind: 'planet_return',
-          id: 'planet_return',
-          label: 'Return · Marigold Space Express',
-        };
-      }
       return null;
     }
 
@@ -1543,7 +1626,7 @@ export class MysteryEngine {
         return {
           kind: 'board_train',
           id: 'board_train',
-          label: 'Board · Space Express to Verdant Planet',
+          label: 'Board · Royal Space Express to Asgard',
         };
       }
     }
@@ -2974,30 +3057,130 @@ export class MysteryEngine {
   }
 
   _updateCamera(dt, t) {
+    // Elevated three-quarter exterior showcase camera orbiting the Floating Realm of Asgard
+    if (this.worldMode === 'planet_roam') {
+      // Optional skippable 7-shot cinematic arrival tour
+      if (this.asgardIntroActive && this.railwaySpace?.asgardRealm?.sampleCinematicShot) {
+        if (this._dragging) {
+          this.skipAsgardCinematic();
+        } else {
+          this.asgardIntroProgress = Math.min(1, this.asgardIntroProgress + dt / 24.0);
+          const shot = this.railwaySpace.asgardRealm.sampleCinematicShot(this.asgardIntroProgress);
+          if (shot.label !== this.asgardIntroShotLabel) {
+            this.asgardIntroShotLabel = shot.label;
+            this._emit(true);
+          }
+          this.camera.position.lerp(shot.pos, Math.min(1, dt * 4.5));
+          this.camera.lookAt(shot.look);
+          if (this.asgardIntroProgress >= 1) {
+            this.skipAsgardCinematic();
+          }
+          return;
+        }
+      }
+      if (this._asgardTransition) {
+        this.camYaw = THREE.MathUtils.damp(this.camYaw, this._asgardYawGoal, 3.8, dt);
+        this.camPitch = THREE.MathUtils.damp(this.camPitch, this._asgardPitchGoal, 3.8, dt);
+        this.asgardDist = THREE.MathUtils.damp(this.asgardDist, this._asgardDistGoal, 3.8, dt);
+        this.asgardTarget.x = THREE.MathUtils.damp(this.asgardTarget.x, this._asgardTargetGoal.x, 3.8, dt);
+        this.asgardTarget.y = THREE.MathUtils.damp(this.asgardTarget.y, this._asgardTargetGoal.y, 3.8, dt);
+        this.asgardTarget.z = THREE.MathUtils.damp(this.asgardTarget.z, this._asgardTargetGoal.z, 3.8, dt);
+        if (
+          Math.abs(this.camYaw - this._asgardYawGoal) < 0.004 &&
+          Math.abs(this.camPitch - this._asgardPitchGoal) < 0.004 &&
+          Math.abs(this.asgardDist - this._asgardDistGoal) < 2.0
+        ) {
+          this._asgardTransition = false;
+        }
+      } else if (!this._dragging && performance.now() - this._lastDragAt > 2400) {
+        // Gentle majestic slow drift around the continent when untouched
+        this.camYaw += dt * 0.018;
+      }
+      const cosP = Math.cos(this.camPitch);
+      _camDesired.set(
+        this.asgardTarget.x + Math.sin(this.camYaw) * cosP * this.asgardDist,
+        this.asgardTarget.y + Math.sin(this.camPitch) * this.asgardDist,
+        this.asgardTarget.z + Math.cos(this.camYaw) * cosP * this.asgardDist
+      );
+      this.camera.position.lerp(_camDesired, Math.min(1, dt * 6.5));
+      this.camera.lookAt(this.asgardTarget);
+      return;
+    }
     if (this.worldMode === 'rail_depart' || this.worldMode === 'space_ascent' || this.worldMode === 'space_cruise' || this.worldMode === 'planet_landing') {
       const tr = this.railwaySpace.expressGroup;
-      const wp = tr.position;
-      if (this.worldMode === 'space_cruise' && this.railwaySpace.spaceCurve) {
-        const tan = this.railwaySpace.spaceCurve.getTangent(Math.min(0.999, Math.max(0.001, this.rideProgress)));
+      const wp = typeof this.railwaySpace.getLeadPosition === 'function' ? this.railwaySpace.getLeadPosition() : tr.position;
+      if (this.worldMode === 'space_cruise' && typeof this.railwaySpace.sampleSpaceFlight === 'function') {
+        const p = this.rideProgress;
+        const { tan } = this.railwaySpace.sampleSpaceFlight(p);
         const right = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+        const sunPos = this.railwaySpace.sunPos || new THREE.Vector3(0, 0, -210);
+        const vishnuPos = this.railwaySpace.vishnuWorldPos || new THREE.Vector3(0, 66, -600);
+        const emPos = this.railwaySpace._emeraldEntryPos || new THREE.Vector3(-268, -14, -158);
+        const smooth = (a, b, x) => {
+          const u = THREE.MathUtils.clamp((x - a) / Math.max(0.0001, b - a), 0, 1);
+          return u * u * (3 - 2 * u);
+        };
         if (this.rideCam === 'dome') {
           _camDesired.copy(wp).addScaledVector(tan, -2.5);
           _camDesired.y += 3.6;
-          _camLook.copy(wp).addScaledVector(tan, 36);
-          _camLook.y += 2.2;
+          if (p >= 0.28 && p <= 0.80) {
+            const lookBlend = smooth(0.28, 0.42, p) * (1 - smooth(0.74, 0.84, p));
+            _camLook.copy(wp).addScaledVector(tan, 36).lerp(vishnuPos, lookBlend * 0.72);
+          } else {
+            _camLook.copy(wp).addScaledVector(tan, 36);
+            _camLook.y += 2.2;
+          }
         } else if (this.rideCam === 'front') {
-          _camDesired.copy(wp).addScaledVector(tan, 22).addScaledVector(right, 6);
-          _camDesired.y += 3.2;
-          _camLook.copy(wp).addScaledVector(tan, 0);
+          _camDesired.copy(wp).addScaledVector(tan, 24).addScaledVector(right, 8);
+          _camDesired.y += 3.4;
+          _camLook.copy(wp);
           _camLook.y += 1.6;
         } else {
-          // Graceful sweeping chase camera framing train, curved Milky Way planets & colossal Lord Vishnu ahead!
-          const sideSway = Math.sin(t * 0.45) * 4.0 + (this.rideProgress > 0.34 && this.rideProgress < 0.88 ? 2.5 : 0);
-          _camDesired.copy(wp).addScaledVector(tan, -24).addScaledVector(right, sideSway);
-          _camDesired.y += 6.2 + Math.sin(t * 0.5) * 1.1;
-          _camLook.copy(wp).addScaledVector(tan, 26);
-          _camLook.y += 2.4;
+          // 4-Act Cosmic Director Camera:
+          // 1) 0.00..0.24 Approach until blazing Sun fills almost entire screen & train looks tiny
+          // 2) 0.24..0.34 Smooth zoom-out revealing colossal Lord Vishnu behind the Sun
+          // 3) 0.34..0.78 STEADY wide hold (does NOT chase train!) while train completes FULL 360° loop around Sun
+          // 4) 0.78..1.00 Smooth re-zoom into train gliding straight toward emerging Emerald Planet
+          const chasePos = wp.clone().addScaledVector(tan, -24).addScaledVector(right, 4.5);
+          chasePos.y += 4.2;
+          const chaseLook = wp.clone().lerp(sunPos, 0.65);
+
+          const wideHoldPos = new THREE.Vector3(0 + Math.sin(t * 0.22) * 1.5, 34 + Math.cos(t * 0.2) * 1.2, 332);
+          const wideHoldLook = new THREE.Vector3(0, 56, -280);
+
+          const exitChasePos = wp.clone().addScaledVector(tan, -28).addScaledVector(right, 5.5);
+          exitChasePos.y += 5.0;
+          const exitChaseLook = wp.clone().lerp(emPos, 0.78);
+
+          if (p < 0.24) {
+            _camDesired.copy(chasePos);
+            _camLook.copy(chaseLook);
+          } else if (p < 0.34) {
+            const pull = smooth(0.24, 0.34, p);
+            _camDesired.copy(chasePos).lerp(wideHoldPos, pull);
+            _camLook.copy(chaseLook).lerp(wideHoldLook, pull);
+          } else if (p < 0.78) {
+            _camDesired.copy(wideHoldPos);
+            _camLook.copy(wideHoldLook);
+          } else {
+            const reZoom = smooth(0.78, 0.90, p);
+            _camDesired.copy(wideHoldPos).lerp(exitChasePos, reZoom);
+            _camLook.copy(wideHoldLook).lerp(exitChaseLook, reZoom);
+          }
         }
+      } else if (this.worldMode === 'planet_landing' && this.railwaySpace.landingCurve) {
+        // Sweeping cosmic reveal pulling back smoothly to unveil the colossal floating continent of Asgard!
+        const ease = 1 - Math.pow(1 - this.rideProgress, 2.2);
+        const startPos = new THREE.Vector3(wp.x + 48, wp.y + 18, wp.z + 64);
+        const endPreset = ASGARD_CAMERA_PRESETS.overview;
+        const cosP = Math.cos(endPreset.pitch);
+        const endPos = new THREE.Vector3(
+          endPreset.target.x + Math.sin(endPreset.yaw) * cosP * endPreset.dist,
+          endPreset.target.y + Math.sin(endPreset.pitch) * endPreset.dist,
+          endPreset.target.z + Math.cos(endPreset.yaw) * cosP * endPreset.dist
+        );
+        _camDesired.copy(startPos).lerp(endPos, ease);
+        _camLook.copy(wp).lerp(endPreset.target, ease);
       } else if (this.rideCam === 'dome') {
         _camDesired.set(wp.x + 0.0, wp.y + 3.05, wp.z + 10.6);
         _camLook.set(wp.x, wp.y + 2.8, wp.z - 28);
@@ -3735,9 +3918,13 @@ export class MysteryEngine {
       this._rideTimer += dt;
       if (this.worldMode === 'rail_depart') {
         this.rideProgress = Math.min(1, this._rideTimer / 6.0);
-        const z = -this.rideProgress * 115;
-        this.railwaySpace.expressGroup.position.set(TRACK_X, 0.44, z);
-        this.railwaySpace.expressGroup.rotation.set(0, 0, 0);
+        const leadZ = -8.5 - this.rideProgress * 106.5;
+        if (typeof this.railwaySpace._placeConsistStraight === 'function') {
+          this.railwaySpace._placeConsistStraight(TRACK_X, 0.44, leadZ, 0);
+        } else {
+          this.railwaySpace.expressGroup.position.set(TRACK_X, 0.44, leadZ);
+          this.railwaySpace.expressGroup.rotation.set(0, 0, 0);
+        }
         if (this.rideProgress >= 1) {
           this.worldMode = 'space_ascent';
           this._rideTimer = 0;
@@ -3748,10 +3935,22 @@ export class MysteryEngine {
       } else if (this.worldMode === 'space_ascent') {
         this.rideProgress = Math.min(1, this._rideTimer / 6.5);
         const curve = this.railwaySpace.launchCurve;
-        const p = curve.getPoint(this.rideProgress);
-        const tan = curve.getTangent(this.rideProgress);
-        this.railwaySpace.expressGroup.position.copy(p);
-        this.railwaySpace.expressGroup.rotation.set(Math.asin(THREE.MathUtils.clamp(tan.y, -1, 1)), 0, 0);
+        const lLen = curve.getLength();
+        const leadDist = this.rideProgress * lLen;
+        if (typeof this.railwaySpace.applyConsistAlongSampler === 'function') {
+          this.railwaySpace.applyConsistAlongSampler(leadDist, (s) => {
+            if (s <= 0) {
+              return { pos: new THREE.Vector3(TRACK_X, 0.44, -115 - s), tan: new THREE.Vector3(0, 0, -1) };
+            }
+            const u = Math.min(0.999, s / lLen);
+            return { pos: curve.getPointAt(u), tan: curve.getTangentAt(u) };
+          });
+        } else {
+          const p = curve.getPoint(this.rideProgress);
+          const tan = curve.getTangent(this.rideProgress);
+          this.railwaySpace.expressGroup.position.copy(p);
+          this.railwaySpace.expressGroup.rotation.set(Math.asin(THREE.MathUtils.clamp(tan.y, -1, 1)), 0, 0);
+        }
         const skyCol = new THREE.Color(0x8cc2eb).lerp(new THREE.Color(0x0a1428), this.rideProgress);
         this.scene.background = skyCol;
         if (this.rideProgress >= 1) {
@@ -3762,9 +3961,11 @@ export class MysteryEngine {
           this.railwaySpace.enterSpaceFlight();
           this._startCosmicAudio();
           this._cosmicAudio?.playTempleBell?.(0.75);
-          if (this.railwaySpace.spaceCurve) {
-            const p0 = this.railwaySpace.spaceCurve.getPoint(0);
-            this.railwaySpace.expressGroup.position.copy(p0);
+          if (typeof this.railwaySpace.applyConsistAlongSampler === 'function' && typeof this.railwaySpace.sampleSpaceByDist === 'function') {
+            this.railwaySpace.getSpaceTotalLength();
+            this.railwaySpace.applyConsistAlongSampler(0, (s) => this.railwaySpace.sampleSpaceByDist(s), { bankAmount: 0 });
+          } else if (typeof this.railwaySpace.sampleSpaceFlight === 'function') {
+            this.railwaySpace.expressGroup.position.copy(this.railwaySpace.sampleSpaceFlight(0).pos);
           } else {
             this.railwaySpace.expressGroup.position.set(0, 0, 0);
           }
@@ -3772,51 +3973,87 @@ export class MysteryEngine {
           this._emit(true);
         }
       } else if (this.worldMode === 'space_cruise') {
-        this.rideProgress = Math.min(1, this._rideTimer / 22.0);
-        if (this.railwaySpace.spaceCurve) {
-          const p = this.railwaySpace.spaceCurve.getPoint(this.rideProgress);
-          const tan = this.railwaySpace.spaceCurve.getTangent(Math.min(0.999, this.rideProgress));
-          this.railwaySpace.expressGroup.position.copy(p);
+        this.rideProgress = Math.min(1, this._rideTimer / 30.0);
+        if (typeof this.railwaySpace.applyConsistAlongSampler === 'function' && typeof this.railwaySpace.sampleSpaceByDist === 'function') {
+          this.railwaySpace.getSpaceTotalLength();
+          const { l1, l2, l3 } = this.railwaySpace._spaceArcLens;
+          const p = this.rideProgress;
+          let leadDist;
+          if (p <= 0.24) {
+            leadDist = (p / 0.24) * l1;
+          } else if (p <= 0.78) {
+            leadDist = l1 + ((p - 0.24) / 0.54) * l2;
+          } else {
+            leadDist = l1 + l2 + ((p - 0.78) / 0.22) * l3;
+          }
+          const inOrbit = p >= 0.24 && p <= 0.78;
+          const bank = inOrbit ? 0.20 : Math.sin(p * Math.PI * 2.0) * 0.06;
+          this.railwaySpace.applyConsistAlongSampler(
+            leadDist,
+            (s) => this.railwaySpace.sampleSpaceByDist(s),
+            { bankAmount: bank }
+          );
+        } else if (typeof this.railwaySpace.sampleSpaceFlight === 'function') {
+          const { pos, tan } = this.railwaySpace.sampleSpaceFlight(this.rideProgress);
+          this.railwaySpace.expressGroup.position.copy(pos);
           const yaw = Math.atan2(-tan.x, -tan.z);
           const pitch = Math.asin(THREE.MathUtils.clamp(tan.y, -0.8, 0.8));
-          const bank = Math.sin(this.rideProgress * Math.PI * 3.0) * 0.14;
+          const inOrbit = this.rideProgress >= 0.24 && this.rideProgress <= 0.78;
+          const bank = inOrbit ? 0.22 : Math.sin(this.rideProgress * Math.PI * 2.0) * 0.08;
           this.railwaySpace.expressGroup.rotation.set(pitch, yaw, bank, 'YXZ');
         } else {
           const bob = Math.sin(t * 1.6) * 0.55;
           this.railwaySpace.expressGroup.position.set(0, bob, -this.rideProgress * 18);
           this.railwaySpace.expressGroup.rotation.set(0, 0, Math.sin(t * 0.8) * 0.04);
         }
-        // Synchronized cosmic devotional audio (shankh + gentle flute chimes during Vishwaroopam apparition)
-        if (!this._vishnuShankhFired && this.rideProgress >= 0.30) {
+        // Synchronized cosmic devotional audio (shankh during wide zoom-out + gentle flute during 360° behind-Sun orbit)
+        if (!this._vishnuShankhFired && this.rideProgress >= 0.28) {
           this._vishnuShankhFired = true;
-          this._cosmicAudio?.playShankh?.(4.2);
-          this._showToast('In the heart of the Milky Way, the cosmic form of Lord Vishnu awakens…');
+          this._cosmicAudio?.playShankh?.(4.6);
+          this._showToast('Beyond the burning Sun, the cosmic form of Lord Vishnu awakens…');
         }
-        if (!this._vishnuFluteFired && this.rideProgress >= 0.48) {
+        if (!this._vishnuFluteFired && this.rideProgress >= 0.40) {
           this._vishnuFluteFired = true;
           this._cosmicAudio?.playFlutePhrase?.(0);
         }
-        if (!this._vishnuChimeFired && this.rideProgress >= 0.68) {
+        if (!this._vishnuChimeFired && this.rideProgress >= 0.62) {
           this._vishnuChimeFired = true;
-          this._cosmicAudio?.playGlowChime?.(1.15);
+          this._cosmicAudio?.playGlowChime?.(1.18);
           this._cosmicAudio?.playFlutePhrase?.(1);
         }
         if (this.rideProgress >= 1) {
           this.worldMode = 'planet_landing';
           this._rideTimer = 0;
           this.rideProgress = 0;
+          this._lastLandingTan = null;
           this._stopCosmicAudio();
           this._setWorldLayerVisibility('planet');
           this.railwaySpace.parkTrainOnPlanet();
-          this.scene.background = new THREE.Color(0x86d9d6);
+          this.scene.background = new THREE.Color(0x050411);
+          this._showToast('Approaching the Floating Continent of Asgard…');
           this._emit(true);
         }
       } else if (this.worldMode === 'planet_landing') {
-        this.rideProgress = Math.min(1, this._rideTimer / 4.2);
-        const ease = 1 - Math.pow(1 - this.rideProgress, 3);
-        this.railwaySpace.expressGroup.position.set(3.2, 22 * (1 - ease) + 0.14, 0);
-        this.railwaySpace.expressGroup.rotation.set((1 - ease) * 0.22, Math.PI * 0.42, 0);
+        this.rideProgress = Math.min(1, this._rideTimer / 7.2);
+        this.scene.background = new THREE.Color(0x050411);
+        const curve = this.railwaySpace.landingCurve;
+        if (curve && typeof this.railwaySpace.applyConsistAlongSampler === 'function') {
+          const cLen = curve.getLength();
+          const ease = 1 - Math.pow(1 - this.rideProgress, 2.0);
+          const leadDist = ease * cLen;
+          this.railwaySpace.applyConsistAlongSampler(leadDist, (s) => {
+            if (s <= 0) {
+              const p0 = curve.getPointAt(0);
+              const t0 = curve.getTangentAt(0.001);
+              return { pos: p0.clone().addScaledVector(t0, s), tan: t0 };
+            }
+            const u = Math.min(0.999, s / cLen);
+            return { pos: curve.getPointAt(u), tan: curve.getTangentAt(Math.max(0.001, u)) };
+          }, { bankAmount: 0.08 * (1 - ease) });
+        }
         if (this.rideProgress >= 1) {
+          this._lastLandingTan = null;
+          this.railwaySpace.parkTrainOnPlanet();
           this._enterPlanetRoam();
         }
       }
@@ -3913,13 +4150,18 @@ export class MysteryEngine {
       this.venue.update(dt, t, 0, this.candlesLit, confettiActive, farFromVillage);
     }
     this._updateCamera(dt, t);
-    // Align colossal Lord Vishnu cosmic apparition directly after camera update for zero-lag full-screen framing!
+    // Update coronal plume billboard & world-anchored colossal Lord Vishnu directly after camera update!
+    if (this.railwaySpace?._coronaPlumeMesh && this.worldMode === 'space_cruise') {
+      this.railwaySpace._coronaPlumeMesh.lookAt(this.camera.position);
+    }
     if (this.railwaySpace?.vishnuApparition) {
-      this.railwaySpace.vishnuApparition.update(
+      this.railwaySpace.vishnuApparition.updateWorldAnchored(
         dt,
         this.camera,
         this.worldMode === 'space_cruise' ? this.rideProgress : 0,
-        this.worldMode === 'space_cruise'
+        this.worldMode === 'space_cruise',
+        this.railwaySpace.vishnuWorldPos,
+        this.railwaySpace.vishnuWorldHeight
       );
     }
 
@@ -4114,6 +4356,10 @@ export class MysteryEngine {
       worldMode: this.worldMode,
       rideProgress: this.rideProgress,
       rideCam: this.rideCam,
+      asgardPreset: this.asgardPreset,
+      asgardQuality: this.asgardQuality,
+      asgardIntroActive: this.asgardIntroActive,
+      asgardIntroShotLabel: this.asgardIntroShotLabel,
       reunionMet: this.reunionMet,
       reunionCardOpen: this.reunionCardOpen,
       tram: {

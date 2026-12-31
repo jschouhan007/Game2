@@ -110,8 +110,6 @@ function playSakuraChime(ctx: AudioContext, master: GainNode, notes: number[]) {
   });
 }
 
-const STAGE_LABELS = ['Skeleton', 'Wood', 'Blossoms', 'Petals'];
-
 export function CodeSakuraAct({ muted, onComplete }: CodeSakuraActProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mutedRef = useRef(muted);
@@ -120,8 +118,6 @@ export function CodeSakuraAct({ muted, onComplete }: CodeSakuraActProps) {
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  const [stageIdx, setStageIdx] = useState(0);
-  const [progress, setProgress] = useState(0);
   const [captionOpacity, setCaptionOpacity] = useState(0);
 
   useEffect(() => {
@@ -629,14 +625,8 @@ export function CodeSakuraAct({ muted, onComplete }: CodeSakuraActProps) {
       }
       petals.instanceMatrix.needsUpdate = true;
 
-      const st = t < 5.6 ? 0 : t < 9.2 ? 1 : t < 13.8 ? 2 : 3;
-      if (st !== lastStage) {
-        lastStage = st;
-        setStageIdx(st);
-      }
       if (nowMs - lastUi > 90) {
         lastUi = nowMs;
-        setProgress(clamp(t / DURATION, 0, 1));
         const cIn = clamp((t - 1.2) / 1.6, 0, 1);
         const cOut = clamp((DURATION - 0.6 - t) / 1.4, 0, 1);
         setCaptionOpacity(Math.min(cIn, cOut));
@@ -672,33 +662,14 @@ export function CodeSakuraAct({ muted, onComplete }: CodeSakuraActProps) {
     <div className="fixed inset-0 z-[100] overflow-hidden bg-[#040308] select-none">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Stage Indicators & Birthday Dedication */}
+      {/* Birthday Dedication only (no stage labels or progress bar) */}
       <div
         className="pointer-events-none fixed inset-x-0 bottom-8 flex flex-col items-center px-6 text-center transition-opacity duration-300"
         style={{ opacity: captionOpacity }}
       >
-        <div className="mb-2 flex items-center gap-4 text-[10px] font-medium uppercase tracking-[0.2em]">
-          {STAGE_LABELS.map((lbl, i) => (
-            <span
-              key={lbl}
-              className={
-                i < stageIdx
-                  ? 'text-[#8bff9e]'
-                  : i === stageIdx
-                  ? 'text-white'
-                  : 'text-[#6c7080]'
-              }
-            >
-              {lbl}
-            </span>
-          ))}
-        </div>
         <p className="font-['Cormorant_Garamond',Georgia,serif] text-2xl font-medium italic tracking-wide text-[#ffd6e8] sm:text-3xl">
           Happy Birthday Jeetu · May Every Season Bloom
         </p>
-        <div className="mt-3 h-[1px] w-48 overflow-hidden bg-[#ff8fb8]/25">
-          <div className="h-full bg-[#ff8fb8]" style={{ width: `${Math.round(progress * 100)}%` }} />
-        </div>
       </div>
     </div>
   );

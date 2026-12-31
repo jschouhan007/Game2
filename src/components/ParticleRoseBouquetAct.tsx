@@ -204,7 +204,6 @@ export function ParticleRoseBouquetAct({ muted, onComplete }: ParticleRoseBouque
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  const [progress, setProgress] = useState(0);
   const [captionOpacity, setCaptionOpacity] = useState(0);
 
   useEffect(() => {
@@ -838,7 +837,6 @@ export function ParticleRoseBouquetAct({ muted, onComplete }: ParticleRoseBouque
 
       if (nowMs - lastUi > 90) {
         lastUi = nowMs;
-        setProgress(Math.min(1, t / DURATION));
         const capIn = Math.min(1, Math.max(0, (t - 1.5) / 1.8));
         const capOut = Math.min(1, Math.max(0, (DURATION - 0.8 - t) / 1.4));
         setCaptionOpacity(Math.min(capIn, capOut));
@@ -881,9 +879,6 @@ export function ParticleRoseBouquetAct({ muted, onComplete }: ParticleRoseBouque
         <p className="font-['Cormorant_Garamond',Georgia,serif] text-2xl font-medium italic tracking-wide text-[#ffd6dc] sm:text-3xl">
           For Jeetu · 36 Blooms That Never Fade
         </p>
-        <div className="mt-3 h-[1px] w-48 overflow-hidden bg-[#ff5e78]/25">
-          <div className="h-full bg-[#ff6b86]" style={{ width: `${Math.round(progress * 100)}%` }} />
-        </div>
       </div>
     </div>
   );

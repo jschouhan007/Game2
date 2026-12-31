@@ -203,15 +203,39 @@ export class TrainSystem {
     const coach = this._buildCoach(maroonMat, creamMat, brassMat, ironMat, glassMat, true);
     coach.position.set(-16.0, 0, 0);
 
-    const gangway = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.4, 1.6), ironMat);
-    gangway.position.set(-10.8, 2.35, 0);
-
     const coach2 = this._buildCoach(maroonMat, creamMat, brassMat, ironMat, glassMat, false);
     coach2.position.set(-26.8, 0, 0);
-    const gangway2 = gangway.clone();
-    gangway2.position.set(-21.4, 2.35, 0);
 
-    this.group.add(loco, tender, gangway, coach, gangway2, coach2);
+    this.group.add(loco, tender, coach, coach2);
+
+    // Independent articulated consist metadata (for flexible roll, pitch, bounce & coupler slack)
+    this._consist = [
+      { id: 'loco', group: loco, baseX: 0, frontHalf: 4.8, rearHalf: 4.8, phase: 0.0, slackX: 0 },
+      { id: 'tender', group: tender, baseX: -7.6, frontHalf: 2.6, rearHalf: 2.6, phase: 1.3, slackX: 0 },
+      { id: 'coach', group: coach, baseX: -16.0, frontHalf: 5.0, rearHalf: 5.0, phase: 2.5, slackX: 0 },
+      { id: 'coach2', group: coach2, baseX: -26.8, frontHalf: 5.0, rearHalf: 5.0, phase: 3.8, slackX: 0 },
+    ];
+    this._bellows = [];
+    this._prevMoveSpeed = 0;
+    const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.92 });
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x353b44, roughness: 0.65, metalness: 0.45 });
+    for (let i = 0; i < this._consist.length - 1; i++) {
+      const bGroup = new THREE.Group();
+      const bWidth = i === 0 ? 1.35 : 1.72;
+      const bHeight = i === 0 ? 1.85 : 2.35;
+      const bY = i === 0 ? 2.15 : 2.35;
+      const core = new THREE.Mesh(new THREE.BoxGeometry(1.0, bHeight, bWidth), bellowsMat);
+      core.position.y = bY;
+      bGroup.add(core);
+      [-0.3, 0, 0.3].forEach((rx) => {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.08, bHeight + 0.08, bWidth + 0.1), ribMat);
+        rib.position.set(rx, bY, 0);
+        bGroup.add(rib);
+      });
+      this._bellows.push(bGroup);
+      this.group.add(bGroup);
+    }
+    this._syncConsistBellows();
 
     const smokeMat = new THREE.MeshStandardMaterial({
       color: 0xe6ecf0,
@@ -636,6 +660,45 @@ export class TrainSystem {
       }
     });
 
+    // Independent flexible vehicle motion (roll sway, pitch bob, vertical track bounce & coupler slack)
+    const accel = THREE.MathUtils.clamp((moveSpeed - (this._prevMoveSpeed || 0)) / Math.max(dt, 0.016), -12, 12);
+    this._prevMoveSpeed = moveSpeed;
+    const speedNorm = Math.min(1, Math.abs(moveSpeed) / 14);
+    if (this._consist) {
+      for (let i = 0; i < this._consist.length; i++) {
+        const c = this._consist[i];
+        const targetSlack = i === 0 ? 0 : THREE.MathUtils.clamp(-accel * 0.018 * i, -0.22, 0.22);
+        c.slackX = THREE.MathUtils.damp(c.slackX, targetSlack, 6.5, dt);
+        const bobY = Math.sin(t * (5.2 + speedNorm * 4.5) + c.phase) * (0.008 + speedNorm * 0.032);
+        const rollX = Math.sin(t * (1.9 + speedNorm * 1.3) + c.phase * 1.2) * (0.004 + speedNorm * 0.022);
+        const pitchZ = Math.sin(t * (3.1 + speedNorm * 2.0) + c.phase * 0.9) * (0.002 + speedNorm * 0.010);
+        c.group.position.x = c.baseX + c.slackX;
+        c.group.position.y = bobY;
+        c.group.rotation.set(rollX, 0, pitchZ);
+      }
+      this._syncConsistBellows();
+    }
+
     return { phase: this.phase, done: false };
+  }
+
+  _syncConsistBellows() {
+    if (!this._consist || !this._bellows) return;
+    const rearEnd = new THREE.Vector3();
+    const frontEnd = new THREE.Vector3();
+    const mid = new THREE.Vector3();
+    for (let i = 0; i < this._bellows.length; i++) {
+      const cA = this._consist[i];
+      const cB = this._consist[i + 1];
+      const b = this._bellows[i];
+      rearEnd.set(-cA.rearHalf, 0, 0).applyEuler(cA.group.rotation).add(cA.group.position);
+      frontEnd.set(cB.frontHalf, 0, 0).applyEuler(cB.group.rotation).add(cB.group.position);
+      mid.copy(rearEnd).add(frontEnd).multiplyScalar(0.5);
+      const span = Math.max(0.35, rearEnd.distanceTo(frontEnd));
+      b.position.set(mid.x, mid.y, mid.z);
+      b.scale.set(span, 1, 1);
+      b.rotation.x = (cA.group.rotation.x + cB.group.rotation.x) * 0.5;
+      b.rotation.z = (cA.group.rotation.z + cB.group.rotation.z) * 0.5;
+    }
   }
 }
